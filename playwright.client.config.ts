@@ -1,0 +1,23 @@
+import { defineConfig, devices } from '@playwright/test';
+
+export default defineConfig({
+  testDir: './tests/e2e-client', outputDir: 'test-results-client',
+  fullyParallel: true, workers: 2, retries: 0, timeout: 120_000, reporter: 'list',
+  use: { baseURL: 'http://localhost:8081', screenshot: 'only-on-failure', trace: 'retain-on-failure' },
+  projects: [
+    { name: 'expo-desktop-web', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 1000 } } },
+    { name: 'expo-mobile-web', use: { ...devices['Pixel 7'] } },
+  ],
+  webServer: [
+    {
+      command: 'npm run build && next start --hostname 127.0.0.1 --port 3012',
+      url: 'http://127.0.0.1:3012', timeout: 180_000, reuseExistingServer: false, stdout: 'pipe', stderr: 'pipe',
+      env: { NEXT_TELEMETRY_DISABLED: '1', GAMBO_TRADING_ENABLED: 'false', GAMBO_OPERATOR_APPROVED: 'false' },
+    },
+    {
+      command: 'npm exec --workspace=@gambo/client -- expo start --web --host localhost --port 8081',
+      url: 'http://localhost:8081/status', timeout: 180_000, reuseExistingServer: false, stdout: 'pipe', stderr: 'pipe',
+      env: { CI: '1', BROWSER: 'none', EXPO_NO_TELEMETRY: '1', EXPO_PUBLIC_API_URL: 'http://127.0.0.1:3012', EXPO_PUBLIC_PRIVY_APP_ID: '', EXPO_PUBLIC_PRIVY_NATIVE_CLIENT_ID: '' },
+    },
+  ],
+});

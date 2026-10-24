@@ -1,0 +1,27 @@
+node_modules/
+**/node_modules/
+**/.expo/
+apps/client/dist/
+apps/client/ios/
+apps/client/android/
+.next/
+out/
+coverage/
+playwright-report/
+test-results/
+test-results-client/
+*.tsbuildinfo
+.env*
+!.env.example
+.DS_Store
+*.log
+# Signing, account credentials and local operational state never enter Git.
+*.p8
+*.p12
+*.pem
+*.key
+*.mobileprovision
+*.keystore
+*.jks
+supabase/.temp/
+.pi/state/

@@ -1,0 +1,47 @@
+[
+  {
+    "id": "suite",
+    "number": "01",
+    "title": "The entire product suite"
+  },
+  {
+    "id": "solo",
+    "number": "02",
+    "title": "The primary solo journey"
+  },
+  {
+    "id": "meaning",
+    "number": "03",
+    "title": "What the AI actually does"
+  },
+  {
+    "id": "group",
+    "number": "04",
+    "title": "The optional group-parlay journey"
+  },
+  {
+    "id": "pool",
+    "number": "05",
+    "title": "Where the pooled money goes"
+  },
+  {
+    "id": "social",
+    "number": "06",
+    "title": "Sharing, Squad Rooms, Tail and Fade"
+  },
+  {
+    "id": "lifecycle",
+    "number": "07",
+    "title": "Live positions, exits, results and money out"
+  },
+  {
+    "id": "systems",
+    "number": "08",
+    "title": "The shared technical foundation"
+  },
+  {
+    "id": "business",
+    "number": "09",
+    "title": "Fuel, builder fees and rewards"
+  }
+]

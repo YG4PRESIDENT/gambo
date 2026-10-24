@@ -1,0 +1,5 @@
+{
+  "rewrites": [
+    { "source": "/((?!api/|\\.well-known/|_expo/|assets/|favicon.ico).*)", "destination": "/index.html" }
+  ]
+}

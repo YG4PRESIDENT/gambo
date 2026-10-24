@@ -1,0 +1,80 @@
+import { useState, type ReactNode } from 'react';
+import { Platform } from 'react-native';
+import { PrivyProvider, usePrivy, useLoginWithOAuth, useEmbeddedEthereumWallet, useRecoverEmbeddedWallet } from '@privy-io/expo';
+import { PrivyElements, useFundWallet } from '@privy-io/expo/ui';
+import * as AppleAuthentication from 'expo-apple-authentication';
+import { polygon } from 'viem/chains';
+import { requestReviewedSignature } from '@gambo/core/signing';
+import { requestWalletLinkSignature } from '@gambo/core/account';
+import { AdapterProvider, resolveOwnedFundingPlan, type WalletAdapter, type FundingAdapter, type FundingPlanResolver } from './context';
+
+function NativeBridge({ children, resolveFundingPlan }: { children: ReactNode; resolveFundingPlan?: FundingPlanResolver }) {
+  const privy = usePrivy();
+  const oauth = useLoginWithOAuth();
+  const { wallets, create } = useEmbeddedEthereumWallet();
+  const { recover } = useRecoverEmbeddedWallet();
+  const { fundWallet } = useFundWallet();
+  const embedded = wallets.find((value) => value.walletIndex === 0);
+  const [connected, setConnected] = useState<string | null>(null);
+  const [recoveryRequired, setRecoveryRequired] = useState<string | null>(null);
+  const identity = privy.user && embedded ? `${privy.user.id}:${embedded.address.toLowerCase()}` : null;
+  async function providerForOwner() {
+    if (!privy.isReady || !privy.user || !embedded || !identity) throw new Error('Personal wallet is not ready.');
+    try {
+      const provider = await embedded.getProvider();
+      const accounts = await provider.request({ method: 'eth_accounts' });
+      if (!Array.isArray(accounts) || !accounts.some((value) => typeof value === 'string' && value.toLowerCase() === embedded.address.toLowerCase())) throw new Error('Personal signing account is unavailable.');
+      setConnected(identity); setRecoveryRequired(null);
+      return provider;
+    } catch { setConnected(null); setRecoveryRequired(identity); throw new Error('Recover or reconnect the existing personal wallet. A replacement wallet has not been created.'); }
+  }
+  const wallet: WalletAdapter = {
+    configured: true, ready: privy.isReady, authenticated: !!privy.user, userId: privy.user?.id ?? null, address: embedded?.address ?? null,
+    signerStatus: !privy.isReady ? 'initializing' : !privy.user ? 'signed-out' : !embedded ? 'wallet-missing' : recoveryRequired === identity ? 'recovery-required' : connected === identity ? 'connected' : 'connection-required',
+    async ensurePersonalWallet() { await providerForOwner(); },
+    async createPersonalWallet() {
+      if (!privy.isReady || !privy.user) throw new Error('Sign in before creating your personal wallet.');
+      if (embedded) throw new Error('Recover the existing personal wallet; do not create another.');
+      await create({ createAdditional: false });
+    },
+    async recoverPersonalWallet(method) {
+      if (!privy.isReady || !privy.user || !embedded) throw new Error('Sign in to the existing wallet account first.');
+      if (!method) throw new Error('Choose the existing wallet recovery method. Passcode/key recovery UI is not connected.');
+      await recover({ recoveryMethod: method });
+      await providerForOwner();
+    },
+    async signWalletLink(challenge, review) {
+      const audience = process.env.EXPO_PUBLIC_WALLET_LINK_AUDIENCE;
+      if (!audience || !embedded) throw new Error('Verified wallet-link audience is not configured.');
+      const provider = await providerForOwner();
+      return requestWalletLinkSignature(challenge, review, embedded.address, audience, (args) => provider.request(args));
+    },
+    async login(provider = Platform.OS === 'ios' ? 'apple' : 'google') {
+      if (provider === 'apple' && !(await AppleAuthentication.isAvailableAsync())) throw new Error('Native Apple sign-in is not available on this device.');
+      await oauth.login({ provider });
+    },
+    async logout() { setConnected(null); setRecoveryRequired(null); await privy.logout(); }, getAccessToken: privy.getAccessToken,
+    async signReviewedTrade(raw, review) {
+      if (!embedded) throw new Error('Wallet is not ready');
+      const provider = await providerForOwner();
+      return requestReviewedSignature(raw, review, embedded.address, (args) => provider.request(args));
+    },
+  };
+  const funding: FundingAdapter = {
+    configured: !!resolveFundingPlan,
+    async fund(planId) {
+      if (!privy.isReady || !privy.user || !embedded) throw new Error('Wallet is not ready');
+      const plan = await resolveOwnedFundingPlan(planId, await privy.getAccessToken(), embedded.address, 'native', resolveFundingPlan);
+      // Source USDC is not silently assumed to already be spendable pUSD.
+      // Only the backend can issue a verified conversion/destination plan.
+      await fundWallet({ address: plan.fundingAddress, chain: polygon, asset: 'USDC', amount: plan.amount });
+    },
+  };
+  return <AdapterProvider wallet={wallet} funding={funding}>{children}<PrivyElements config={{ mfa: { enableMfaVerificationUIs: true } }} /></AdapterProvider>;
+}
+export function WalletProvider({ children, resolveFundingPlan }: { children: ReactNode; resolveFundingPlan?: FundingPlanResolver }) {
+  const appId = process.env.EXPO_PUBLIC_PRIVY_APP_ID;
+  const clientId = process.env.EXPO_PUBLIC_PRIVY_NATIVE_CLIENT_ID;
+  if (!appId || !clientId) return <>{children}</>;
+  return <PrivyProvider appId={appId} clientId={clientId} supportedChains={[polygon]} config={{ embedded: { ethereum: { createOnLogin: 'users-without-wallets' } } }}><NativeBridge resolveFundingPlan={resolveFundingPlan}>{children}</NativeBridge></PrivyProvider>;
+}

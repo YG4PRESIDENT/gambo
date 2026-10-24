@@ -1,0 +1,138 @@
+import { createSecureClient, OrderSide, OrderType, SignerType, WalletType, type SecureClient, type Signer, type SignedOrder, type ComboQuote } from '@polymarket/client';
+import { builderApiKey } from '@polymarket/client/node';
+import { prepareLimitOrder, prepareMarketOrder, postOrder } from '@polymarket/client/actions';
+import { concatHex, hashStruct, stringToHex, toHex, verifyTypedData, type TypedData } from 'viem';
+import { z } from '@gambo/core/validation';
+import { ORDER_TYPE, orderTypedDataSchema, signatureSchema, type OrderTypedData } from '@gambo/core/signing';
+
+type PrepareLimitOrderRequest = Parameters<typeof prepareLimitOrder>[1];
+type PrepareMarketOrderRequest = Parameters<typeof prepareMarketOrder>[1];
+/** Only an explicit authoritative rejection is definite. Transport/schema errors stay unknown. */
+export class DefiniteSubmissionFailure extends Error {
+  constructor(readonly providerStatus: string, readonly providerRef?: string) {
+    super('The venue explicitly rejected this submission.');
+  }
+}
+export type VenueCredentials = { key: string; secret: string; passphrase: string };
+export type SDKClient = SecureClient;
+export type SDKSession = { client: SDKClient; captured: () => OrderTypedData | null };
+export type VenuePlan =
+  | { route: 'clob'; kind: 'limit'; request: PrepareLimitOrderRequest }
+  | { route: 'clob'; kind: 'market'; request: PrepareMarketOrderRequest }
+  | { route: 'combo'; quote: ComboQuote };
+export type PreparedOrder = { typedData: OrderTypedData; orderType: string; expiration: number; postOnly: boolean; route: 'clob' | 'combo'; rfqId?: string; quoteId?: string };
+const jsonSafe = (value: unknown) => JSON.parse(JSON.stringify(value, (_key, v) => typeof v === 'bigint' ? v.toString() : v));
+const comboPreparations = new WeakSet<SDKSession>();
+
+/** No user private key and no server signing authority. Any unexpected signer request fails. */
+export async function createSDKSession(owner: string, wallet: string, credentials: VenueCredentials, builder: VenueCredentials): Promise<SDKSession> {
+  let captured: OrderTypedData | null = null;
+  const signer: Signer = {
+    async getAddress() { return owner as Awaited<ReturnType<Signer['getAddress']>>; },
+    async signTypedData(payload) {
+      captured = orderTypedDataSchema.parse(jsonSafe(payload));
+      throw new Error('CLIENT_SIGNATURE_REQUIRED');
+    },
+    async signMessage() { throw new Error('Unapproved signing operation'); },
+    async sendTransaction() { throw new Error('User-authorized Relayer provisioning is required separately'); },
+  };
+  let initializing = true;
+  const transport: typeof fetch = async (input, init) => {
+    const request = new Request(input, init);
+    // SDK createSecureClient can otherwise deploy an absent wallet. Trading
+    // preparation cannot provision, rotate credentials or consume Relayer quota.
+    if ((initializing && !['GET', 'HEAD'].includes(request.method))
+      || (new URL(request.url).origin === 'https://relayer-v2.polymarket.com' && !['GET', 'HEAD'].includes(request.method))) {
+      throw new Error('Trading sessions cannot provision wallets or derive credentials. Complete reviewed account setup separately.');
+    }
+    return fetch(request);
+  };
+  const client = await createSecureClient({ signer, wallet, credentials: credentials as Parameters<typeof createSecureClient>[0]['credentials'], apiKey: builderApiKey(builder), fetch: transport });
+  initializing = false;
+  if (client.account.signerType !== SignerType.OWNER || client.account.walletType !== WalletType.DEPOSIT_WALLET) throw new Error('Account is not the owner-controlled Deposit Wallet');
+  return { client, captured: () => { const value = captured; captured = null; return value; } };
+}
+
+/** SDK constructs signing data. Nothing is signed or submitted in the prepare step. */
+export async function prepareSDKOrder(session: SDKSession, plan: VenuePlan): Promise<PreparedOrder> {
+  if (plan.route === 'clob') {
+    const workflow = plan.kind === 'limit' ? await prepareLimitOrder(session.client, plan.request) : await prepareMarketOrder(session.client, plan.request);
+    const step = await workflow.next();
+    if (step.done || step.value.kind !== 'signOrder') throw new Error('Unexpected SDK signing workflow');
+    const typedData = orderTypedDataSchema.parse(jsonSafe(step.value.payload));
+    await workflow.return(undefined as never);
+    const orderType = plan.kind === 'limit' ? (plan.request.expiration ? OrderType.GTD : OrderType.GTC) : (plan.request.orderType ?? OrderType.FOK);
+    return { typedData, orderType, expiration: plan.kind === 'limit' ? plan.request.expiration ?? 0 : 0, postOnly: plan.kind === 'limit' && plan.request.postOnly === true, route: 'clob' };
+  }
+  // SDK Combo acceptance has no public prepare-only method. The restricted signer
+  // captures its SDK-generated payload and deliberately stops before the POST.
+  if (plan.quote.direction !== OrderSide.BUY) throw new Error('Only reviewed BUY acceptance is supported');
+  if (comboPreparations.has(session)) throw new Error('Concurrent Combo preparation on one SDK session is not allowed');
+  comboPreparations.add(session);
+  session.captured(); // discard any previous capture; never reuse another quote's bytes
+  try {
+    try { await session.client.acceptComboQuote(plan.quote); } catch {
+      const typedData = session.captured();
+      if (!typedData) throw new Error('Combo preparation failed before the signing handoff');
+      return { typedData, orderType: 'RFQ', expiration: 0, postOnly: false, route: 'combo', rfqId: plan.quote.rfqId, quoteId: plan.quote.quoteId };
+    }
+    throw new Error('SDK unexpectedly accepted without a client signature');
+  } finally { comboPreparations.delete(session); }
+}
+
+/** ERC-7739 envelope exactly matches the pinned SDK; a raw 65-byte EOA signature is insufficient. */
+export function wrapOrderSignature(data: OrderTypedData, rawSignature: string): `0x${string}` {
+  const signature = signatureSchema.parse(rawSignature) as `0x${string}`;
+  const domainSeparator = hashStruct({ data: data.domain, primaryType: 'EIP712Domain', types: { EIP712Domain: data.types.EIP712Domain } });
+  const contentsHash = hashStruct({ data: data.message.contents, primaryType: 'Order', types: { Order: data.types.Order } });
+  return concatHex([signature, domainSeparator, contentsHash, stringToHex(ORDER_TYPE), toHex(ORDER_TYPE.length, { size: 2 })]);
+}
+export async function verifyOwnerSignature(data: OrderTypedData, signature: string, owner: string): Promise<boolean> {
+  try { return await verifyTypedData<TypedData, string>({ ...data, domain: { ...data.domain, verifyingContract: data.domain.verifyingContract as `0x${string}` }, address: owner as `0x${string}`, signature: signatureSchema.parse(signature) as `0x${string}` }); }
+  catch { return false; }
+}
+export function materializeOrder(prepared: PreparedOrder, rawSignature: string): SignedOrder {
+  // Never let an unreviewed persisted transport envelope change signed BUY semantics.
+  orderTypedDataSchema.parse(prepared.typedData);
+  if (!Number.isSafeInteger(prepared.expiration) || prepared.expiration < 0 || typeof prepared.postOnly !== 'boolean'
+    || (prepared.route === 'combo' ? prepared.orderType !== 'RFQ' || prepared.expiration !== 0 || prepared.postOnly
+      : ![OrderType.GTC, OrderType.GTD, OrderType.FOK, OrderType.FAK].includes(prepared.orderType as OrderType))) {
+    throw new Error('Invalid persisted submission envelope');
+  }
+  return { ...prepared.typedData.message.contents, side: OrderSide.BUY, orderType: prepared.orderType as OrderType,
+    signature: wrapOrderSignature(prepared.typedData, rawSignature), expiration: prepared.expiration,
+    ...(prepared.postOnly ? { postOnly: true } : {}),
+  } as SignedOrder;
+}
+
+/** Preserve the exact original RFQ salt, order and raw bytes across requests. */
+export function comboAcceptancePayload(prepared: PreparedOrder, signature: string): { path: string; body: string } {
+  if (prepared.route !== 'combo' || !prepared.rfqId || !prepared.quoteId) throw new Error('A persisted Combo acceptance is required');
+  const { salt, maker, signer, tokenId, makerAmount, takerAmount, signatureType, timestamp, metadata, builder, signature: wrapped } = materializeOrder(prepared, signature);
+  return {
+    path: `/v1/builder/rfq/requests/${encodeURIComponent(prepared.rfqId)}/accept`,
+    body: JSON.stringify({ quote_id: prepared.quoteId, signed_order: { salt, maker, signer, tokenId, makerAmount, takerAmount, side: 0, signatureType, timestamp, metadata, builder, signature: wrapped } }),
+  };
+}
+
+/** Business-level failure in an HTTP 200 response is not an accepted order. */
+export function comboSubmissionResult(raw: unknown, rfqId: string): { providerRef: string; providerStatus: string } {
+  const result = z.object({ status: z.string().min(1), error: z.unknown().optional() }).passthrough().parse(raw);
+  const status = result.status.toUpperCase();
+  if (['FAILED', 'EXPIRED', 'CANCELED'].includes(status)) throw new DefiniteSubmissionFailure(result.status, rfqId);
+  if (result.error || !['ACCEPTED', 'EXECUTING', 'MATCHED', 'MINED', 'CONFIRMED', 'FILLED', 'RETRYING'].includes(status)) {
+    throw new Error('RFQ acceptance requires reconciliation');
+  }
+  // Even FILLED here is only an acknowledgement; fills need owned settlement evidence.
+  return { providerRef: rfqId, providerStatus: result.status };
+}
+
+export async function submitSDKClob(session: SDKSession, prepared: PreparedOrder, signature: string): Promise<{ providerRef: string; providerStatus: string }> {
+  const result = z.object({ success: z.boolean().optional(), errorMsg: z.string().optional(), errorCode: z.string().optional(),
+    orderId: z.string().optional(), orderID: z.string().optional(), id: z.string().optional(), status: z.string().optional(),
+  }).passthrough().parse(await postOrder(session.client)(materializeOrder(prepared, signature)));
+  const id = result.orderId ?? result.orderID ?? result.id;
+  if (result.success === false && !id) throw new DefiniteSubmissionFailure(result.status ?? 'REJECTED');
+  if (result.success === false || result.errorMsg || result.errorCode || !id || !result.status) throw new Error('Venue acceptance requires reconciliation');
+  return { providerRef: id, providerStatus: result.status };
+}
