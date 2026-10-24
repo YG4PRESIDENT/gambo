@@ -1,6 +1,6 @@
 # Owner setup — starting from zero
 
-**Current state: source code only. No Gambo external accounts, credentials, verified domain, provider/entity/territory approval, deployed service or store listing is assumed.** This checklist authorizes nothing. The human owner must approve each signup, business agreement, payment, deployment, migration and live-money test separately. An assistant must not accept terms or supply invented company/identity details.
+**Current state: local implementation plus an authorized private GitHub backup. No Gambo auth/database/financial/hosting accounts, credentials, verified domain, provider/entity/territory approval, deployed service or store listing is assumed.** This checklist authorizes nothing. The human owner must approve each signup, business agreement, payment, deployment, migration and live-money test separately. An assistant must not accept terms or supply invented company/identity details.
 
 ## Ownership and spending gate
 
@@ -12,7 +12,7 @@
 
 | Owner action (not performed) | Identity / cost / approval gate |
 | --- | --- |
-| Create an owner-controlled GitHub account/organization and private repository; enable MFA, branch protection and secret scanning. | Owner chooses organization and seats/plan, approves repository upload and collaborator access. No agent-owned repository or token. |
+| Private `YG4PRESIDENT/gambo` now exists and source is committed/pushed with owner authorization. Review MFA, recovery, branch protection and available secret scanning. | Uses the owner's existing GitHub account/authentication. No new paid plan, collaborator or agent-owned account/token. Account-level controls are not attested. |
 | Create a Supabase organization/project in a reviewed permitted region. | Owner accepts data-processing terms and budget, chooses backup/retention requirements. Developer prepares migrations; owner explicitly approves their application. Never make a private table public to fix auth. |
 | Create a Privy application with separate development/production environments and native client IDs. | Owner submits accurate business/use-case information and approves plan/MAU costs and permitted auth methods. Configure exact web origins, callback URLs, iOS/Android identifiers and recovery/MFA policy. SDK installation is not approval. |
 | Apply to the actual financial venue/builder, Relayer and Combo gateway; separately assess funding and payout providers. | The LLC and end users need real acceptance/entitlements and action-specific territory policies. Verify fee attribution, contract deployments, sponsorship quotas, gas/collateral costs and data-use terms. No London/Toronto proxy, VPN or location-header workaround. |

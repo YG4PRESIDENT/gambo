@@ -2,7 +2,7 @@
 
 **Back a sports opinion with a clear bet. Solo first; collaborative Squads second. Everyone owns and authorizes their own position—no pooled funds.**
 
-Product: [PRD](docs/PRD.md) · Tasks and account setup: [BUILD-PLAN](docs/BUILD-PLAN.md) · [Architecture](docs/TECHNICAL-PLAN.md) · [Provider constraints](docs/PROVIDER-AUDIT.md)
+Product: [PRD](docs/PRD.md) · [Work loop / `/go`](docs/WORK-LOOP.md) · [What the founder needs to do now](docs/setup/FOUNDER-NEXT.md) · [Full tasks](docs/BUILD-PLAN.md) · [Architecture](docs/TECHNICAL-PLAN.md) · [Provider constraints](docs/PROVIDER-AUDIT.md)
 
 ## Actual implementation
 

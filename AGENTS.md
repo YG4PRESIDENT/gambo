@@ -7,3 +7,11 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Gambo working rules
+
+- Product authority: `docs/PRD.md`; executable work queue: `docs/WORK-LOOP.md`. Solo first; Expo native/web is the primary client. Messages share context, never spending authority. No pooled funds.
+- Commit reviewed connected checkpoints and push only to the verified private `YG4PRESIDENT/gambo` origin. Preserve unrelated user work; never force-push or commit secrets/generated binaries. Check local/remote HEAD before reporting successful backup.
+- Keep checks proportional to changed money/ownership/semantic invariants and user journeys. Do not substitute scaffolding, test counts or fake provider responses for working integration.
+- No account agreements, purchases, billing changes, public deployments, remote migrations, store submissions or live-money actions without separate explicit approval. Keep unsupported financial/AI actions disabled and unknown submissions non-retryable.
+- Credentials belong in ignored local/server configuration, never chat or Expo-public secrets. See `docs/setup/FOUNDER-NEXT.md` for the immediate owner setup; account creation does not prove provider/legal/store approval.
