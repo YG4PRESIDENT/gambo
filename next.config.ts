@@ -3,6 +3,8 @@ import type { NextConfig } from 'next';
 const config: NextConfig = {
   poweredByHeader: false,
   transpilePackages: ['@gambo/core'],
+  // Keep local build workers bounded on the 8 GiB development Mac; no validation is disabled.
+  experimental: { cpus: 2 },
   async headers() {
     return [{
       source: '/(.*)',

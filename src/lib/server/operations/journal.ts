@@ -20,7 +20,7 @@ export function operationView(record: ChallengeRecord, attempts = 0): ExecutionO
   assertRecordIntegrity(record);
   const review = record.challenge.review;
   return {
-    id: record.challenge.id, quoteId: review.quoteId, draftRevisionId: review.draftRevisionId,
+    id: record.challenge.id, ownerId: record.ownerId, quoteId: review.quoteId, draftRevisionId: review.draftRevisionId,
     walletId: record.walletId, mode: review.mode, state: record.state, labels: [...review.labels],
     maxDebitUnits: review.totalDebitUnits, expiresAt: record.challenge.expiresAt,
     references: executionReferences(record),
@@ -37,6 +37,17 @@ export async function readOperation(db: SupabaseClient, ownerId: string, id: str
   if (error) throw new TradeError(503, 'OPERATION_STORAGE_UNAVAILABLE', 'Operation status is unavailable. Do not submit a replacement.');
   if (!data) throw new TradeError(404, 'OPERATION_NOT_FOUND', 'Operation not found.');
   return operationView(journalRecord(data), Number(data.recovery_attempts ?? 0));
+}
+
+/** Revoke only an unused local signing authorization, NOT a submitted venue order.
+ * PostgreSQL arbitrates revocation versus the first claim; an unknown outcome is never reset.
+ */
+export async function revokeUnusedAuthorization(db: SupabaseClient, ownerId: string, id: string): Promise<ExecutionOperation> {
+  await readOperation(db, ownerId, id); // owned/not-found semantics; no opening-position eligibility
+  const { data, error } = await db.rpc('gambo_revoke_unused_authorization', { p_id: id, p_owner: ownerId });
+  if (error) throw new TradeError(503, 'REVOCATION_UNCONFIRMED', 'Revocation is not confirmed. Keep the original operation identity.');
+  if (data !== true) throw new TradeError(409, 'AUTHORIZATION_ALREADY_CLAIMED', 'Submission may already exist. This is not a venue-order cancellation; reconcile the original operation.');
+  return readOperation(db, ownerId, id);
 }
 
 /** Stable ID pagination, not a claim of chronological UUID ordering. No venue call on GET. */

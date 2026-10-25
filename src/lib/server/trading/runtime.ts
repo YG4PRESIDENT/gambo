@@ -1,6 +1,8 @@
 import 'server-only';
 import { decryptL2Credentials } from '../accounts/credentials';
 import { assertActionPolicy, type PolicyEvidence } from '../security/boundaries';
+import { ApiError } from '../api-v1';
+import { assertPurchaseAvailable } from '../operations/intent';
 import { verifyPrivySession } from './session';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { buildHmacSignature } from '@polymarket/client';
@@ -60,7 +62,11 @@ function storeFor(db: SupabaseClient): TradeStore {
     async loadQuote(id, ownerId) {
       const { data, error } = await db.from('gambo_execution_quotes').select('payload,owner_id,wallet_id,review_quote_id').eq('id', id).eq('owner_id', ownerId).maybeSingle();
       if (error) throw new TradeError(503, 'QUOTE_STORAGE_UNAVAILABLE', 'Executable quote storage is unavailable.');
-      return data ? { ...(data.payload as ExecutableQuote), id, ownerId: data.owner_id, walletId: data.wallet_id, reviewQuoteId: data.review_quote_id } : null;
+      if (!data) return null;
+      if (!data.review_quote_id) throw new TradeError(409, 'QUOTE_REVIEW_REQUIRED', 'A fresh owned immutable review is required; legacy unbound quotes cannot start a purchase.');
+      try { await assertPurchaseAvailable(db, ownerId, { quoteId: id }); }
+      catch (error) { if (error instanceof ApiError) throw new TradeError(error.status, error.code, error.message); throw error; }
+      return { ...(data.payload as ExecutableQuote), id, ownerId: data.owner_id, walletId: data.wallet_id, reviewQuoteId: data.review_quote_id };
     },
     async loadWallet(id, ownerId) {
       const { data, error } = await db.from('gambo_wallets').select('id,owner_id,owner_eoa,deposit_address,venue_credentials_ciphertext,provisioning_status').eq('id', id).eq('owner_id', ownerId).eq('provisioning_status', 'ready').maybeSingle();

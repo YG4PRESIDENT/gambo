@@ -40,10 +40,12 @@ export async function requestWalletLinkSignature(raw: WalletLinkChallenge, appro
   const challenge = validateWalletLink(raw, approved, ownerEoa, audience);
   return signatureSchema.parse(await request({ method: 'eth_signTypedData_v4', params: [ownerEoa, JSON.stringify(walletLinkTypedData(challenge.review))] }));
 }
-export type PersonalWalletReadiness = {
-  chainId: 137; signatureType: 3; ready: false;
-  links: { ownerEoa: string; verifiedAt: string }[];
-  setup: { challenge: WalletLinkChallenge; state: 'prepared' | 'linked'; idempotencyKey: string }[];
-  wallets: { id: string; ownerEoa: string; depositWallet: string; provisioningStatus: string }[];
-  blockers: string[];
-};
+export const personalWalletReadinessSchema = z.object({
+  chainId: z.literal(137), signatureType: z.literal(3), ready: z.literal(false),
+  links: z.array(z.object({ ownerEoa: nonzeroAddress, verifiedAt: z.iso.datetime({ offset: true }) }).strict()).max(10),
+  setup: z.array(z.object({ challenge: walletLinkChallengeSchema, state: z.enum(['prepared', 'linked']), idempotencyKey: z.uuid() }).strict()).max(10),
+  wallets: z.array(z.object({ id: z.uuid(), ownerEoa: nonzeroAddress, depositWallet: nonzeroAddress,
+    provisioningStatus: z.string().min(1).max(64) }).strict()).max(10),
+  blockers: z.array(z.string().min(1).max(200)).max(32),
+}).strict();
+export type PersonalWalletReadiness = z.infer<typeof personalWalletReadinessSchema>;

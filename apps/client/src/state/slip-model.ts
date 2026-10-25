@@ -1,10 +1,13 @@
 import { draftInputSchema, draftRevisionSchema, legSchema, type DraftInput, type DraftRevision, type Leg } from '@gambo/core/bets';
-import { parseUnits } from '@gambo/core/money';
+import { formatUnits, parseUnits } from '@gambo/core/money';
+import { executionOperationSchema, terminalAcknowledgementSchema, type TerminalAcknowledgement } from '@gambo/core/operations';
+import { z } from '@gambo/core/validation';
 
 export type Selection = { leg: Leg; label: string; weight: string };
 export type Editor = { text: string; stake: string; mode: 'single' | 'combo' | 'basket'; selections: Selection[]; basketConsent: boolean };
 export type SavedSlip = { schema: 1; editor: Editor; revisions: DraftRevision[]; synced: { ownerId: string; revision: number; canonical: DraftRevision } | null;
-  pending: { quoteId: string; challengeId: string; draftRevisionId: string; startedAt: string } | null };
+  pending: { quoteId: string; challengeId: string; draftRevisionId: string; startedAt: string } | null;
+  terminal?: TerminalAcknowledgement | null };
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 export function decodeSlip(raw: string): SavedSlip {
   const value = JSON.parse(raw) as SavedSlip;
@@ -27,9 +30,34 @@ export function decodeSlip(raw: string): SavedSlip {
     if (canonical.ownerId !== value.synced.ownerId || canonical.id !== original.id || canonical.draftId !== original.draftId || canonical.revision !== original.revision || JSON.stringify(canonical.input) !== JSON.stringify(original.input)) throw new Error('Saved canonical revision is invalid.');
   }
   if (value.pending && (!uuid.test(value.pending.quoteId) || !uuid.test(value.pending.challengeId) || !revisions.some((revision) => revision.id === value.pending!.draftRevisionId) || !Number.isFinite(Date.parse(value.pending.startedAt)))) throw new Error('Saved submission marker is invalid.');
+  const terminal = value.terminal ? terminalAcknowledgementSchema.parse(value.terminal) : null;
+  if (terminal && (value.pending || !value.synced || terminal.ownerId !== value.synced.ownerId
+    || !revisions.some((revision) => revision.id === terminal.draftRevisionId))) throw new Error('Saved terminal acknowledgement is invalid.');
   // Restore returns an explicit allowlist: no persisted quote, signature or consent is accepted.
-  return { schema: 1, editor: { text: editor.text, stake: editor.stake, mode: editor.mode, selections: editor.selections.map((selection) => ({ leg: legSchema.parse(selection.leg), label: selection.label, weight: selection.weight })), basketConsent: false }, revisions, synced: value.synced ?? null, pending: value.pending ?? null };
+  return { schema: 1, terminal, editor: { text: editor.text, stake: editor.stake, mode: editor.mode, selections: editor.selections.map((selection) => ({ leg: legSchema.parse(selection.leg), label: selection.label, weight: selection.weight })), basketConsent: false }, revisions, synced: value.synced ?? null, pending: value.pending ?? null };
 }
+export function blankSlip(current: SavedSlip): SavedSlip {
+  if (current.pending) throw new Error('An operation still needs reconciliation. Starting over cannot erase it.');
+  return { schema: 1, editor: { text: '', stake: '20', mode: 'single', selections: [], basketConsent: false },
+    revisions: [], synced: null, pending: null, terminal: null };
+}
+
+export const ownedHistorySchema = z.object({
+  revisions: z.array(draftRevisionSchema).min(1).max(128),
+  blockingOperation: executionOperationSchema.nullable(),
+}).strict();
+export function restoredOwnedSlip(raw: unknown, selections: Selection[]): SavedSlip {
+  const history = ownedHistorySchema.parse(raw);
+  if (history.blockingOperation) throw new Error('This saved slip already has an unresolved purchase. Open My Bets and reconcile it; nothing was restored or purchased.');
+  const latest = history.revisions.at(-1)!;
+  if (!latest.ownerId || history.revisions.some((revision) => revision.ownerId !== latest.ownerId)) throw new Error('Saved draft ownership is inconsistent.');
+  if (JSON.stringify(selections.map((selection) => selection.leg)) !== JSON.stringify(latest.input.legs)) throw new Error('Restored selections differ from the exact saved revision.');
+  return decodeSlip(JSON.stringify({ schema: 1,
+    editor: { text: latest.input.text, stake: formatUnits(BigInt(latest.input.budgetUnits)), mode: latest.input.mode,
+      selections, basketConsent: false }, revisions: history.revisions,
+    synced: { ownerId: latest.ownerId, revision: latest.revision, canonical: latest }, pending: null, terminal: null }));
+}
+
 export function editorInput(editor: Editor): DraftInput {
   const common = { text: editor.text, budgetUnits: parseUnits(editor.stake).toString(), legs: editor.selections.map((selection) => selection.leg) };
   if (editor.mode === 'basket') {

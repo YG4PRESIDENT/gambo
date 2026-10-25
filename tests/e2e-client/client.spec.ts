@@ -36,6 +36,12 @@ test('Expo client selects exact outcomes and validates a shared-core draft witho
   await expect(page.getByLabel('Your sports take')).toHaveValue('Broncos win this game.');
   await expect(page.getByLabel('Maximum all-in trading amount')).toHaveValue('30');
   await expect(page.getByText('Broncos vs. Chiefs — Chiefs', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Saved slips / start blank', exact: true }).click();
+  await page.getByRole('button', { name: 'Review starting a blank slip', exact: true }).click();
+  await expect(page.getByLabel('Current local take', { exact: true })).toHaveText('Broncos win this game.');
+  await page.getByRole('button', { name: 'Discard this local draft and start blank', exact: true }).click();
+  await expect(page.getByLabel('Your sports take')).toHaveValue('');
+  await expect(page.getByLabel('Maximum all-in trading amount')).toHaveValue('20');
   expect(trades).toEqual([]);
 });
 

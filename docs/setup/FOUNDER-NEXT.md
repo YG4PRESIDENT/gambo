@@ -5,7 +5,8 @@ The core is the app, not an iMessage betting bot. First make **one person's take
 ## Already handled
 
 - Source is committed and backed up to **private** [YG4PRESIDENT/gambo](https://github.com/YG4PRESIDENT/gambo). No GitHub account creation is needed. Please keep account MFA/recovery secure; branch protection and secret scanning availability still need owner review.
-- Your paired iPhone 17 Pro Max is visible to Xcode. That does not establish Apple signing access or permission to move funds.
+- Your paired iPhone 17 Pro Max is visible to Xcode, and existing Apple signing identities/native team configuration are present. Existing app profiles/entitlements still need verification; no new membership purchase is assumed. This grants no permission to move funds.
+- **Local resource blocker:** this 8 GiB Mac is heavily swapping with under 200 MiB free. Please close other heavy simulator/agent work or free at least 15–20 GiB before physical-device builds. Only stale Gambo-generated intermediates and an old Gambo QA server were cleaned/stopped; other apps, source and signing assets were left alone.
 
 ## Two setup actions now
 
@@ -27,6 +28,6 @@ Tell me the **intended customer countries/states** and who represents the existi
 
 ## Physical testing
 
-Use a **custom Expo development client**, not Expo Go. Once an owner-approved Apple development team/signing setup is available, build/install on the paired iPhone and test restore, login/recovery, background/resume, deep links, exact money display and guarded confirmation. Do not buy Apple/EAS memberships or use cloud builds without approval. Until signing is established, local browser/simulator checks help but are not physical-native acceptance. No live trade, deposit or withdrawal is part of ordinary UI testing.
+Use a **custom Expo development client**, not Expo Go. Once disk space is available and the existing owner-controlled Apple team/profiles are verified, build/install on the paired iPhone and test restore, login/recovery, background/resume, deep links, exact money display and guarded confirmation. Do not buy Apple/EAS memberships or use cloud builds without approval. Until signing is established, local browser/simulator checks help but are not physical-native acceptance. No live trade, deposit or withdrawal is part of ordinary UI testing.
 
 Optional later: owner-approved AI project/model/budget, approved venue/builder access, verified money routes and domain/hosting/store setup. These are later gates—not an instruction to sign up or spend on everything now.

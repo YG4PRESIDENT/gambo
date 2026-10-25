@@ -25,20 +25,30 @@ export const executionReferencesSchema = z.object({
   providerRef: z.string().min(1).max(256).optional(),
 }).strict();
 export type ExecutionReferences = z.infer<typeof executionReferencesSchema>;
-export type ExecutionOperation = {
-  id: string;
-  quoteId: string;
-  draftRevisionId: string;
-  walletId: string;
-  mode: 'single' | 'combo';
-  state: ExecutionState;
-  labels: string[];
-  maxDebitUnits: string;
-  expiresAt: string;
-  references: ExecutionReferences;
-  fills: ExecutionFill[];
-  recovery: 'not_needed' | 'pending' | 'manual_review';
-  /** This flag never constitutes permission to place a fresh purchase. */
-  mayResubmit: false;
-};
+export const executionOperationSchema = z.object({
+  id: z.uuid(), ownerId: z.uuid(), quoteId: z.uuid(), draftRevisionId: z.uuid(), walletId: z.uuid(),
+  mode: z.enum(['single', 'combo']), state: executionStateSchema,
+  labels: z.array(z.string().min(1).max(20000)).min(1).max(10),
+  maxDebitUnits: unitsSchema, expiresAt: z.iso.datetime({ offset: true }),
+  references: executionReferencesSchema, fills: z.array(executionFillSchema).max(1000),
+  recovery: z.enum(['not_needed', 'pending', 'manual_review']),
+  // A terminal receipt acknowledges an old operation, never a new spending authorization.
+  mayResubmit: z.literal(false),
+}).strict();
+export type ExecutionOperation = z.infer<typeof executionOperationSchema>;
 export const terminalExecutionStates: ReadonlySet<ExecutionState> = new Set(['filled', 'failed', 'canceled']);
+
+export const terminalAcknowledgementSchema = z.object({
+  operationId: z.uuid(), ownerId: z.uuid(), quoteId: z.uuid(), draftRevisionId: z.uuid(),
+  state: z.enum(['filled', 'failed', 'canceled']), acknowledgedAt: z.iso.datetime(),
+}).strict();
+export type TerminalAcknowledgement = z.infer<typeof terminalAcknowledgementSchema>;
+/** Called only after a fresh authenticated status read and an explicit acknowledgement. */
+export function acknowledgeOperation(raw: unknown, pending: { challengeId: string; quoteId: string; draftRevisionId: string }, ownerId: string, now = new Date()): TerminalAcknowledgement {
+  const operation = executionOperationSchema.parse(raw);
+  if (operation.ownerId !== ownerId || operation.id !== pending.challengeId || operation.quoteId !== pending.quoteId
+    || operation.draftRevisionId !== pending.draftRevisionId) throw new Error('The operation does not match this owned slip.');
+  if (!terminalExecutionStates.has(operation.state)) throw new Error('This operation is not terminal. Keep its identity and reconcile; do not buy another copy.');
+  return terminalAcknowledgementSchema.parse({ operationId: operation.id, ownerId, quoteId: operation.quoteId,
+    draftRevisionId: operation.draftRevisionId, state: operation.state, acknowledgedAt: now.toISOString() });
+}

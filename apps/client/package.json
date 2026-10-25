@@ -9,7 +9,7 @@
     "ios": "expo run:ios",
     "android": "expo run:android",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.web.json",
-    "export": "expo export --platform all"
+    "export": "expo export --platform all --max-workers 2"
   },
   "dependencies": {
     "@ethersproject/shims": "5.8.0",

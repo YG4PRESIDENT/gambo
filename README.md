@@ -23,9 +23,11 @@ An earlier unsigned custom iOS simulator development build compiled successfully
 
 **No real-money journey is connected.** Owned draft persistence is implemented but needs founder-owned Privy/Supabase setup and remote acceptance. Quote producers require verified fee/depth/policy adapters; the default quote route returns unavailable. Deposit Wallet provisioning/approvals/L2 setup, actual funding/conversion/withdrawal, scheduled venue reconciliation, live portfolio evidence, SELL/redemption and Basket execution remain unfinished. No vendor accounts, provider approvals, domain deployment or store submission have been created. Native compilation and public-data access are not trading/store approval. Dependency security advisories remain a release gate.
 
-Local checks: **116 domain/API/cryptographic/PostgreSQL checks**, **8 Expo desktop/mobile browser flows**, **14 legacy browser regressions**, backend/native/web typechecks, lint, Next production builds and iOS/Android/web JS exports. These are local checks with explicit provider doubles, not financial/device acceptance. All [11 specialist handoffs](docs/PARALLEL-STATUS.md) are integrated.
+Baseline local checks: **116 domain/API/cryptographic/PostgreSQL checks**, **8 Expo desktop/mobile browser flows**, **14 legacy browser regressions**, backend/native/web typechecks, lint, Next production builds and iOS/Android/web JS exports. These are local checks with explicit provider doubles, not financial/device acceptance. All [11 specialist handoffs](docs/PARALLEL-STATUS.md) are integrated.
 
 Trading defaults off. The legacy `/api/execute` stays `409 LIVE_TRADING_NOT_CONNECTED`; new signing endpoints require a trusted action-specific assessment adapter, not a legal-clearance flag or guessed geo headers. London/Toronto are not configured as access workarounds.
+
+The `feat/solo-recovery` checkpoint adds saved-slip history/resume, explicit blank-slip replacement, terminal acknowledgement and atomic pre-submission revocation, plus a current-revision/draft-wide purchase guard. **119 checks, all typechecks and lint pass** for this source. Its final browser rerun/native exports/device acceptance remain pending: this 8 GiB Mac is critically low on disk and swapping heavily. Stable `main` is not silently promoted. See the [work queue](docs/WORK-LOOP.md).
 
 ## Run locally
 

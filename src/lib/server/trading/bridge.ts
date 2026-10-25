@@ -157,7 +157,8 @@ export function createTradeBridge(deps: BridgeDependencies) {
         assertRecordIntegrity(current);
         return { ...(current.result ?? {}), challengeId: input.challengeId, state: current.state };
       }
-      throw new TradeError(409, 'QUOTE_EXPIRED', 'The submission window closed. Review a fresh quote.');
+      if (Date.parse(record.challenge.expiresAt) <= now()) throw new TradeError(409, 'QUOTE_EXPIRED', 'The submission window closed. Review a fresh quote.');
+      throw new TradeError(409, 'DRAFT_SUBMISSION_CONFLICT', 'This slip changed or already has another submission. Check its saved revision and original operation; do not buy another copy.');
     }
     let state: 'submitted' | 'unknown' | 'failed';
     let result: Record<string, unknown>;
