@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "app": {
+    "bundle_id": "app.gambo.mobile",
+    "udid": "9FC68F98-3729-4919-A6A0-DC64EE307941",
+    "output_dir": "docs/review/screenshots/native"
+  },
+  "steps": [
+    { "action": "launch" },
+    { "action": "wait", "duration_ms": 8000 },
+    { "action": "screenshot", "name": "current-screen" }
+  ]
+}

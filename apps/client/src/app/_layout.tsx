@@ -12,6 +12,7 @@ export default function Layout() {
       <Stack.Screen name="index" options={{ title: 'Create' }} />
       <Stack.Screen name="bets" options={{ title: 'My Bets' }} />
       <Stack.Screen name="slips" options={{ title: 'Your slips' }} />
+      <Stack.Screen name="markets" options={{ title: 'Choose outcomes' }} />
       <Stack.Screen name="account" options={{ title: 'Account', presentation: 'modal' }} />
       <Stack.Screen name="s/[slipId]" options={{ title: 'Shared slip', presentation: 'modal' }} />
       <Stack.Screen name="review/[quoteId]" options={{ title: 'Review your bet', presentation: 'modal' }} />

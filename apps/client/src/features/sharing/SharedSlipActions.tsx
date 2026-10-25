@@ -7,6 +7,7 @@ import { apiV1Request } from '../../api';
 import { sharedSlipPath, sharedSlipUrl, resolveSharedSelections } from '../../links/shared-slip';
 import { editSlip, getSlip, sealSlip, synchronizeSlip, useSlip } from '../../state/slip';
 import type { WalletAdapter } from '../../wallet/context';
+import { ActionButton } from '../../components/ActionButton';
 
 type Props = { wallet: WalletAdapter; account: { key: string; state: string; current: { current: string } } };
 export function SharedSlipActions({ wallet, account }: Props) {
@@ -16,6 +17,7 @@ export function SharedSlipActions({ wallet, account }: Props) {
   const [source, setSource] = useState<{ id: string; share: PublicSlip } | null>(null);
   const [published, setPublished] = useState<{ id: string; account: string; url: string } | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const [sharingOpen, setSharingOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const inFlight = useRef(false);
@@ -101,7 +103,8 @@ export function SharedSlipActions({ wallet, account }: Props) {
       </Text>)}
       <Button title={`Recheck exact terms and copy as ${share.mode}`} disabled={busy || !slip.ready || !!slip.pending} onPress={() => void copySelections()} />
     </> : null}
-    <Text style={{ fontWeight: '700' }}>Share selections, not money</Text>
+    <ActionButton title={sharingOpen ? 'Hide sharing options' : 'Share selections'} secondary disabled={!slip.ready || !slip.editor.selections.length} onPress={() => setSharingOpen((value) => !value)} />
+    {sharingOpen || published ? <><Text style={{ fontWeight: '700' }}>Share selections, not money</Text>
     <Text>Publishing makes the exact selection and rules visible to anyone with the link. Your take text, amount, account and wallet are omitted. Copies cannot be recalled.</Text>
     {!linkConfigured ? <Text>Public sharing needs an owner-configured, verified HTTPS link origin.</Text> : <>
       <Button title={confirmed ? '✓ Public disclosure reviewed' : 'I agree to publish these selection terms publicly'} disabled={busy || !wallet.authenticated || !slip.ready || !!slip.pending} onPress={() => setConfirmed((value) => !value)} />
@@ -111,6 +114,7 @@ export function SharedSlipActions({ wallet, account }: Props) {
       <Text selectable>{published.url}</Text>
       <Button title="Share public link" disabled={busy} onPress={() => { void Share.share({ message: published.url, url: published.url }).catch(() => setMessage('Sharing was cancelled or unavailable. The published link still exists.')); }} />
       <Button title="Revoke future access to this link" disabled={busy} onPress={() => void revoke()} />
+    </> : null}
     </> : null}
     {message ? <Text accessibilityRole="alert">{message}</Text> : null}
   </View>;

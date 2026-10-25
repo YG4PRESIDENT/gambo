@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Gambo — actual native app review</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#f3f5ef;color:#10291f;font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:1500px;margin:auto;padding:36px 24px 64px}header{max-width:900px;margin-bottom:32px}.brand{font-size:13px;letter-spacing:4px;font-weight:800;color:#235f46}h1{font-size:clamp(32px,5vw,60px);line-height:1.08;letter-spacing:-2px;margin:20px 0}h2{font-size:24px;margin:38px 0 16px}p{color:#53604f}a{color:#235f46;text-underline-offset:4px}.nav{display:flex;gap:20px;flex-wrap:wrap;margin:24px 0}.notice{border:1px solid #d5dfcd;border-radius:14px;background:#e8efdf;padding:16px 20px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px}figure{margin:0;padding:14px;background:white;border:1px solid #dde5d7;border-radius:18px}figure>a{display:block}figure img{display:block;width:100%;height:auto;border-radius:10px}figcaption{padding:14px 4px 4px;font-size:14px;color:#53604f}figcaption strong{display:block;font-size:16px;color:#163c2e;margin-bottom:6px}.tag{font:700 11px/1.3 monospace;letter-spacing:1px;color:#657160;text-transform:uppercase}.limits{max-width:950px}footer{margin-top:36px;color:#657160;font-size:13px}code{font-size:13px}
+  </style>
+</head>
+<body><main>
+  <header>
+    <div class="brand">GAMBO / NATIVE REVIEW</div>
+    <h1>The take comes first.<br>The terms come before money.</h1>
+    <p>Actual current React Native screens, not mockups. One real NFL outcome was selected, saved with a <strong>30.000001 pUSD cap</strong>, and restored after terminating and relaunching the app.</p>
+    <nav class="nav" aria-label="Review documents"><a href="FLOWS.txt">Full terminal flows</a><a href="../setup/BLITZ.md">Outside-setup blitz</a><a href="README.md">Evidence and limitations</a><a href="contact-sheet.png">Four-screen contact sheet</a></nav>
+    <div class="notice"><strong>Ready for review, not ready to fund.</strong> Hosted sign-in, actual wallet/provider execution and money-out are not connected. No funds moved. Account creation or keys alone will not finish the remaining engineering.</div>
+  </header>
+  <h2>The usable local path</h2>
+  <section class="grid" aria-label="Actual take to saved slip captures">
+    <figure><a href="screenshots/native/01-create.png"><img src="screenshots/native/01-create.png" width="1206" height="2622" alt="Gambo Create screen with the Steelers take and manual market-selection link"></a><figcaption><span class="tag">01 / Current native UI</span><strong>Write your take</strong>No account setup wall before expressing the opinion.</figcaption></figure>
+    <figure><a href="screenshots/native/02-markets.png"><img src="screenshots/native/02-markets.png" width="1206" height="2622" alt="Real Steelers versus Saints market with Steelers explicitly selected"></a><figcaption><span class="tag">02 / Actual public Gamma data</span><strong>Choose the exact outcome</strong>Separate market discovery and rules. No fabricated executable odds.</figcaption></figure>
+    <figure><a href="screenshots/native/03-saved-slip.png"><img src="screenshots/native/03-saved-slip.png" width="1206" height="2622" alt="Saved Single slip showing the exact Steelers outcome and 30.000001 pUSD maximum"></a><figcaption><span class="tag">03 / Native SecureStore save</span><strong>Review and save your slip</strong>Immutable revision 1. A save is not a quote or a bet.</figcaption></figure>
+    <figure><a href="screenshots/native/04-restored-slip.png"><img src="screenshots/native/04-restored-slip.png" width="1206" height="2622" alt="Same exact selection and six-decimal cap restored after process restart"></a><figcaption><span class="tag">04 / Cold app restart</span><strong>The same slip comes back</strong>Same selection, revision and cap. No automatic purchase or renewed consent.</figcaption></figure>
+  </section>
+  <h2>Honest gates, not pretend financial success</h2>
+  <section class="grid" aria-label="Actual account and financial gate captures">
+    <figure><a href="screenshots/native/05-account.png"><img loading="lazy" src="screenshots/native/05-account.png" width="1206" height="2622" alt="Account screen with unconfigured sign-in disabled and local slip retained"></a><figcaption><span class="tag">05 / Not configured</span><strong>Account remains unavailable</strong>Actual Privy setup and hosted verification are needed; the local slip is retained.</figcaption></figure>
+    <figure><a href="screenshots/native/06-my-bets.png"><img loading="lazy" src="screenshots/native/06-my-bets.png" width="1206" height="2622" alt="My Bets disclosing that no account wallet or positions are verified"></a><figcaption><span class="tag">06 / No invented holdings</span><strong>My Bets needs real evidence</strong>Unavailable holdings are not displayed as a zero balance or a successful fill.</figcaption></figure>
+    <figure><a href="screenshots/native/07-money.png"><img loading="lazy" src="screenshots/native/07-money.png" width="1206" height="2622" alt="Money screen with disabled deposit transfer and payout actions"></a><figcaption><span class="tag">07 / Disabled financial routes</span><strong>Money-out before deposits</strong>Selling, redemption, transfer and bank payout remain distinct and unconnected.</figcaption></figure>
+    <figure><a href="screenshots/native/08-saved-slips.png"><img loading="lazy" src="screenshots/native/08-saved-slips.png" width="1206" height="2622" alt="Saved slips screen showing the retained local take and authenticated-history requirement"></a><figcaption><span class="tag">08 / Local versus owned history</span><strong>Start again explicitly</strong>Blanking is reviewed. Account history requires real authenticated persistence.</figcaption></figure>
+  </section>
+  <section class="limits"><h2>What this review does not claim</h2><p>iPhone 17 Pro / iOS 26.5 simulator, current Metro JavaScript and an existing development-client native dylib. The simulator-only review executor was relinked for normal simulated Keychain access; SecureStore was not bypassed. These are unretouched captures, not a new full native build, physical-device run, hosted login, verified HTTPS association, store acceptance or live financial test.</p><p>Current typechecks/lint, 119 serialized source checks and 8 development-server desktop/mobile-web journeys passed. Production-backed browser/build/export and physical/provider acceptance remain pending. Messages share context and links, never spending authority. Squads come after Solo and never pool funds.</p></section>
+  <footer>Private local review artifact. No analytics, external assets, public deployment, store upload or money action. Click any capture for the full-resolution original.</footer>
+</main></body></html>

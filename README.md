@@ -2,24 +2,24 @@
 
 **Back a sports opinion with a clear bet. Solo first; collaborative Squads second. Everyone owns and authorizes their own position—no pooled funds.**
 
-Product: [PRD](docs/PRD.md) · [Work loop / `/go`](docs/WORK-LOOP.md) · [What the founder needs to do now](docs/setup/FOUNDER-NEXT.md) · [Full tasks](docs/BUILD-PLAN.md) · [Architecture](docs/TECHNICAL-PLAN.md) · [Provider constraints](docs/PROVIDER-AUDIT.md)
+Product: [PRD](docs/PRD.md) · [Actual screenshots + terminal flows](docs/review/README.md) · [Outside-setup blitz](docs/setup/BLITZ.md) · [Work loop / `/go`](docs/WORK-LOOP.md) · [Full tasks](docs/BUILD-PLAN.md) · [Architecture](docs/TECHNICAL-PLAN.md) · [Provider constraints](docs/PROVIDER-AUDIT.md)
 
 ## Actual implementation
 
-- **`apps/client/`**: React Native + Expo 58 + Expo Router for iOS, Android and React Native Web—not a WebView. Persistent guest slips retain immutable revisions across restart; authenticated synchronization preserves their identity. Create supports exact manual picks, interpretation/clarification, Single/Combo/weighted Basket composition and fresh quote requests. Account, guarded review, unavailable-aware My Bets/Money and public shared-context screens are connected to their APIs.
+- **`apps/client/`**: React Native + Expo 58 + Expo Router for iOS, Android and React Native Web—not a WebView. Persistent guest slips retain immutable revisions across restart; authenticated synchronization preserves their identity. Take-first Create and a dedicated market/rules/outcome screen support exact manual picks (also without written take), interpretation/clarification, explicit Single/Combo/weighted Basket composition and fresh quote requests. Account, guarded review, unavailable-aware My Bets/Money and public shared-context screens are connected to their APIs.
 - **`packages/core/`**: shared money, markets, immutable drafts, quote guards and reviewed signing contracts. UUID/clock injection supports native runtimes. The package owns Zod 4; application code imports `@gambo/core/validation`, independently of wallet SDKs' Zod 3 requirements.
 - **Next.js at the repository root**: shared API and legacy read/share web UI. `/api/catalog` reads bounded NFL/CFB/NBA inventory, explicitly indicative rather than executable pricing.
 - **Signing bridge**: backend-only `@polymarket/client@0.14.0` prepares type-3 EIP-712 JSON. Platform adapters sign the reviewed challenge only on “Lock In”; the server verifies the owner signature and atomically claims submission. CLOB uses the SDK; Combo acceptance preserves the original nonce/raw body and attaches server-side account/builder authentication. Unknown outcomes are never automatically rebought.
 - **Platform adapters**: `useGamboWallet()` / `useGamboFunding()` use `.native` and `.web` implementations. Native uses Privy Expo and `useFundWallet`; web uses React Auth and `useDepositFunds`. Missing configuration is visibly unavailable, not simulated success.
 - **Backend foundation**: verified identity/bootstrap and owned draft APIs; purpose-specific wallet ownership linking; bounded catalog indexing/semantics; Single depth/fee planning, true Combo RFQ and explicit Basket planning; execution journal/recovery; personal funding/withdrawal, portfolio/exit/redemption contracts. Financial provider/policy adapters remain absent or unverified: source code is not a live money integration.
-- **PostgreSQL migrations**: ten composed migrations for private personal data, immutable quotes/challenges, journals, catalog inventory, money plans, portfolio evidence and public snapshots. Locally checked with PGlite, including ordinary-client denial; **none has been applied remotely**.
+- **PostgreSQL migrations**: eleven composed migrations for private personal data, immutable quotes/challenges, journals, catalog inventory, money plans, portfolio evidence and public snapshots. Locally checked with PGlite, including ordinary-client denial; **none has been applied remotely**.
 - **Links/recovery**: explicit public snapshot publication/revocation and exact recipient re-resolution preserve selections/rules without sharing take text, amount or wallet. Link-open/resume never signs or spends. A foreground read port retains uncertain operation IDs and invalidates review. HTTPS associations remain `503` and native domain arrays empty until a verified domain and actual app identifiers/certificates exist.
 
 ### Verification and limits
 
 Local SDK/EIP-712 tests use real ephemeral-key cryptography and PostgreSQL, with **recording venue doubles—not a Privy login or live fill**. Tests cover ERC-7739 byte parity, SDK Combo preparation without a POST, preserved RFQ bytes, wrong-owner/changed/expired requests, duplicate claims and uncertain submissions. Expo desktop/mobile browser tests are separate from the legacy Next UI regressions.
 
-An earlier unsigned custom iOS simulator development build compiled successfully and rendered real catalog data; that binary predates this integration. Native interaction/lifecycle, actual Privy signing/recovery and physical-device acceptance are not complete. Android JS exports compile, but this host lacks the emulator/system image and Java runtime needed for Android device verification.
+Current JavaScript was exercised in an existing custom iOS simulator development shell: actual Gamma outcome selection, exact 30.000001 pUSD cap, immutable save and SecureStore restoration after cold restart. The review-only executor was relinked for simulated Keychain access; its native dylib still predates integration. This is not a new full native build, hosted Privy signing/recovery, HTTPS association or physical-device acceptance. [Actual captures and limitations](docs/review/README.md). Android JS exports compile, but this host lacks the emulator/system image and Java runtime needed for Android device verification.
 
 **No real-money journey is connected.** Owned draft persistence is implemented but needs founder-owned Privy/Supabase setup and remote acceptance. Quote producers require verified fee/depth/policy adapters; the default quote route returns unavailable. Deposit Wallet provisioning/approvals/L2 setup, actual funding/conversion/withdrawal, scheduled venue reconciliation, live portfolio evidence, SELL/redemption and Basket execution remain unfinished. No vendor accounts, provider approvals, domain deployment or store submission have been created. Native compilation and public-data access are not trading/store approval. Dependency security advisories remain a release gate.
 
@@ -27,7 +27,7 @@ Baseline local checks: **116 domain/API/cryptographic/PostgreSQL checks**, **8 E
 
 Trading defaults off. The legacy `/api/execute` stays `409 LIVE_TRADING_NOT_CONNECTED`; new signing endpoints require a trusted action-specific assessment adapter, not a legal-clearance flag or guessed geo headers. London/Toronto are not configured as access workarounds.
 
-The `feat/solo-recovery` checkpoint adds saved-slip history/resume, explicit blank-slip replacement, terminal acknowledgement and atomic pre-submission revocation, plus a current-revision/draft-wide purchase guard. **119 checks, all typechecks and lint pass** for this source. Its final browser rerun/native exports/device acceptance remain pending: this 8 GiB Mac is critically low on disk and swapping heavily. Stable `main` is not silently promoted. See the [work queue](docs/WORK-LOOP.md).
+`feat/solo-recovery` adds owned history/resume, explicit blanking, terminal acknowledgement, pre-submission revocation and a current-revision/draft-wide purchase guard. The native-review slice simplifies Create/discovery and documents full flows/setup. **119 source checks, typechecks/lint and 8 lightweight Metro desktop/mobile-web journeys pass.** Native save/restart is observed; production-backed browser/build/export and physical/hosted/provider acceptance remain pending. This 8 GiB Mac has only about 4–6 GiB free; full builds need 15–20 GiB. Fresh [security triage](docs/review/SECURITY-TRIAGE.md) still reports 36 vulnerable package entries and remains a release blocker. Stable `main` is not silently promoted.
 
 ## Run locally
 
@@ -35,6 +35,8 @@ Use **Node 24 LTS** (`.nvmrc`), then:
 
 ```sh
 npm ci
+npm run setup:local            # create only missing ignored templates; no accounts/network
+npm run setup:check            # redacted presence check, not provider verification
 npm run dev                    # Next API: http://127.0.0.1:3010
 ```
 
@@ -62,7 +64,7 @@ npm run export:client           # iOS/Android/web JS artifacts, not store binari
 npm run build                  # Next production build
 ```
 
-Run the two browser suites sequentially: each builds the Next backend. They start and stop their own servers; keep ports 3010, 3012 and 8081 free. No financial action is enabled by these commands.
+Run the normal browser suites sequentially: each builds the Next backend and manages its servers. Keep ports 3010, 3012 and 8081 free. A separately documented [low-memory Metro review mode](docs/review/README.md) skips that build only for targeted local UI checks, not production acceptance. No financial action is enabled by these commands.
 
 Pinned wallet matrix: Privy Expo **0.76.0**, native extensions **0.0.12**, React Auth **3.47.0**, shared Privy core **0.78.0**, Viem **2.56.5**. This avoids the newer packages' inconsistent exact Viem peers. Expo's client compiler is TypeScript 6; the backend's is 5.9. Do not force/ignore peer conflicts or assume matching dependencies prove live signing compatibility.
 

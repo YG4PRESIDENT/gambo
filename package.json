@@ -9,6 +9,8 @@
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1 --port 3010",
     "build": "next build",
+    "setup:check": "node tools/setup-local.mjs --check",
+    "setup:local": "node tools/setup-local.mjs --init",
     "start": "next start --hostname 127.0.0.1 --port 3010",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",

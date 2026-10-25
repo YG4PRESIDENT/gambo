@@ -20,18 +20,23 @@ const test = base.extend<{ runtimeErrors: void }>({
 const event = normalizeGammaEvent(rawEvent(), { competition: 'nfl', seriesId: '12185' })!;
 test('Expo client selects exact outcomes and validates a shared-core draft without spending', async ({ page }) => {
   const trades: string[] = [];
-  page.on('request', (request) => { if (request.method() === 'POST' && /supertake/.test(request.url())) trades.push(request.url()); });
+  page.on('request', (request) => { if (request.method() === 'POST' && request.url().includes('/api/')) trades.push(request.url()); });
   await page.route('**/api/catalog?*', (route) => route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*' }, json: { markets: event.markets, priceKind: 'indicative' } }));
   await page.goto('/');
-  await page.getByLabel('Your sports take').fill('Broncos win this game.');
+  await page.getByRole('link', { name: 'Or choose market outcomes yourself', exact: true }).click();
   await page.getByRole('button', { name: 'Broncos vs. Chiefs: Broncos', exact: true }).click();
-  await expect(page.getByText('Broncos vs. Chiefs — Broncos', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Review slip (1)', exact: true }).click();
+  await expect(page.getByLabel('Your sports take')).toHaveValue('Manual selections (no written take).');
+  await page.getByLabel('Your sports take').fill('Broncos win this game.');
+  await page.getByRole('link', { name: 'Or choose market outcomes yourself', exact: true }).click();
   await page.getByRole('button', { name: 'Broncos vs. Chiefs: Chiefs', exact: true }).click();
+  await page.getByRole('button', { name: 'Review slip (1)', exact: true }).click();
   await expect(page.getByText('Broncos vs. Chiefs — Chiefs', { exact: true })).toBeVisible();
   await expect(page.getByText('Broncos vs. Chiefs — Broncos', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Your sports take')).toHaveValue('Broncos win this game.');
   await page.getByLabel('Maximum all-in trading amount').fill('30');
-  await page.getByRole('button', { name: 'Save immutable revision', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Saved immutable revision 1. No price or bet has been created.');
+  await page.getByRole('button', { name: 'Save slip', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Saved revision 1. No quote or bet has been created.');
   await page.reload();
   await expect(page.getByLabel('Your sports take')).toHaveValue('Broncos win this game.');
   await expect(page.getByLabel('Maximum all-in trading amount')).toHaveValue('30');
@@ -62,8 +67,8 @@ test('shared Expo web route preserves the slip ID without automatic financial ac
   await page.getByRole('button', { name: 'Recheck exact terms and copy as single', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Exact selections copied, not a bet.');
   await expect(page.getByLabel('Maximum all-in trading amount')).toHaveValue('20');
-  await page.getByRole('button', { name: 'Save immutable revision', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'Saved immutable revision 1.' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save slip', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Saved revision 1.' })).toBeVisible();
   expect(financial).toEqual([]);
 });
 
@@ -76,7 +81,7 @@ test('unconfigured Privy is explicit and cannot present a working sign-in or fun
 
 test('Expo catalog outages are visible, not replaced by invented games', async ({ page }) => {
   await page.route('**/api/catalog?*', (route) => route.fulfill({ status: 503, headers: { 'Access-Control-Allow-Origin': '*' }, json: { error: 'Catalog temporarily unavailable' } }));
-  await page.goto('/');
+  await page.goto('/markets');
   await expect(page.getByRole('alert')).toHaveText('Catalog temporarily unavailable');
   await expect(page.getByRole('button', { name: /Broncos vs\. Chiefs:/ })).toHaveCount(0);
 });

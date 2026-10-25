@@ -1,14 +1,23 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// Low-memory review can reuse explicitly started local servers without a Next build.
+// This does not replace the normal production-backed browser check below.
+const runningClient = process.env.GAMBO_E2E_RUNNING_CLIENT_URL;
+if (runningClient) {
+  const url = new URL(runningClient);
+  if (url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.pathname !== '/' || url.username || url.password || url.search || url.hash) {
+    throw new Error('Running-server review accepts only a local development origin.');
+  }
+}
 export default defineConfig({
   testDir: './tests/e2e-client', outputDir: 'test-results-client',
   fullyParallel: true, workers: 1, retries: 0, timeout: 120_000, reporter: 'list',
-  use: { baseURL: 'http://localhost:8081', screenshot: 'only-on-failure', trace: 'retain-on-failure' },
+  use: { baseURL: runningClient ?? 'http://localhost:8081', screenshot: 'only-on-failure', trace: 'retain-on-failure' },
   projects: [
     { name: 'expo-desktop-web', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 1000 } } },
     { name: 'expo-mobile-web', use: { ...devices['Pixel 7'] } },
   ],
-  webServer: [
+  webServer: runningClient ? undefined : [
     {
       command: 'npm run build && next start --hostname 127.0.0.1 --port 3012',
       url: 'http://127.0.0.1:3012', timeout: 180_000, reuseExistingServer: false, stdout: 'pipe', stderr: 'pipe',

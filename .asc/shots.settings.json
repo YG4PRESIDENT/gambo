@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "app": {
+    "bundle_id": "app.gambo.mobile",
+    "project": "apps/client/ios/Gambo.xcodeproj",
+    "scheme": "Gambo",
+    "simulator_udid": "9FC68F98-3729-4919-A6A0-DC64EE307941"
+  },
+  "paths": {
+    "plan": ".asc/screenshots.json",
+    "raw_dir": "docs/review/screenshots/native",
+    "framed_dir": "docs/review/screenshots/framed"
+  },
+  "pipeline": { "frame_enabled": false, "upload_enabled": false }
+}
