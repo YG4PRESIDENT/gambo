@@ -10,6 +10,8 @@ export const exitQuoteSchema = z.object({
   route: z.enum(['clob_sell', 'combo_sell_rfq']), sizeUnits: positiveUnitsSchema,
   grossReceiveUnits: positiveUnitsSchema, venueFeeUnits: unitsSchema, builderFeeUnits: unitsSchema,
   netReceiveUnits: positiveUnitsSchema, maxDebitUnits: z.literal('0'),
+  // CLOB discloses conservative fee caps / minimum net; RFQ supplies exact net.
+  feeTerms: z.enum(['caps','exact']).optional(),
   // This slice supports sponsored gas only; no unreviewed native-token debit.
   gasSponsored: z.literal(true), issuedAt: z.iso.datetime(), expiresAt: z.iso.datetime(),
   balanceObservedAt: z.iso.datetime(), liquidity: z.literal('quoted_not_guaranteed'),

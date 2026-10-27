@@ -25,7 +25,7 @@ Useful vendor entry points: [GitHub](https://github.com/), [Supabase](https://su
 
 ## Configuration without leaking secrets
 
-- Backend only: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `PRIVY_APP_ID`, `PRIVY_VERIFICATION_KEY`, `GAMBO_CREDENTIALS_ENCRYPTION_KEY`, `POLY_BUILDER_API_KEY`, `POLY_BUILDER_SECRET`, `POLY_BUILDER_PASSPHRASE`, `POLY_BUILDER_CODE`, `POLY_COMBO_GATEWAY_URL`.
+- Backend only: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `PRIVY_APP_ID`, `PRIVY_VERIFICATION_KEY`, `GAMBO_CREDENTIALS_ENCRYPTION_KEY`, `POLY_BUILDER_API_KEY`, `POLY_BUILDER_SECRET`, `POLY_BUILDER_PASSPHRASE`, `POLY_BUILDER_CODE`. Combo gateway is pinned by the SDK, not an arbitrary proxy URL.
 - Universal-web CORS: `GAMBO_CLIENT_ORIGINS`. Client API origin: `EXPO_PUBLIC_API_URL`. Only public client identifiers/origins belong in Expo-public configuration. Never put service-role/builder keys or encrypted account credentials there.
 - Optional reviewed AI adapter: `OPENAI_API_KEY` (confirm actual adapter requirements before configuration).
 - Public associations: `GAMBO_VERIFIED_LINK_ORIGIN`, `APPLE_TEAM_ID`, `APPLE_BUNDLE_ID`, `ANDROID_PACKAGE`, `ANDROID_SHA256_FINGERPRINTS`. These are public identifiers, not evidence of legal/store approval. Populate only from actual owner-controlled resources.

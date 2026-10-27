@@ -9,7 +9,7 @@ export function configurationReadiness(env: Readonly<Record<string, string | und
     database: has('SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'),
     encryptedAccountStorage: has('GAMBO_CREDENTIALS_ENCRYPTION_KEY'),
     builder: has('POLY_BUILDER_API_KEY', 'POLY_BUILDER_SECRET', 'POLY_BUILDER_PASSPHRASE', 'POLY_BUILDER_CODE'),
-    comboGateway: has('POLY_COMBO_GATEWAY_URL'),
+    comboGateway: true, // Fixed pinned-SDK origin, not a configurable trading proxy or connectivity claim.
     publicLinkOrigin: verifiedLinkOrigin(env.GAMBO_VERIFIED_LINK_ORIGIN) !== null,
     appleIdentifiers: has('APPLE_TEAM_ID', 'APPLE_BUNDLE_ID'),
     androidIdentifiers: has('ANDROID_PACKAGE', 'ANDROID_SHA256_FINGERPRINTS'),
@@ -21,6 +21,6 @@ export function configurationReadiness(env: Readonly<Record<string, string | und
     'Prove owned money-out and conversion/destination routes before enabling deposits.',
     'Verify current provider quotes, purpose-specific native signing and durable reconciliation before execution.',
     'Verify domain ownership, matching installed app identifiers and OS link handling; configuration is not association proof.',
-    'Complete security-advisory triage and applicable store classification/territory approvals before release.',
+    'Complete security-advisory remediation and applicable store classification/territory approvals before release.',
   ], financialReadiness: 'not-attested' as const };
 }

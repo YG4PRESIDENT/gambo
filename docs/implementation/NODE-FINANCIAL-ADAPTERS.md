@@ -13,6 +13,9 @@ entry, real-market parsing and persistent-slip editing stay before identity;
 owned Save/Lock In gates Privy, with funding only when needed and explicitly
 requested. Indicative public prices are not executable quotes or spending consent.
 
+**Checkpoint note:** this records `e8b6944`. Current purchase/SELL/worker wiring,
+v1 scope decisions and validation are in [Slice 2](SLICE-2-NODE.md).
+
 ## First money-out slice — implemented, not live accepted
 
 - Pinned official `@polymarket/client@0.14.0`, full Node ≥24.
@@ -66,24 +69,25 @@ transport are **explicit fixtures**. These checks do not establish live acceptan
 The transfer envelope parity check invokes the high-level SDK only in the test;
 production deliberately avoids its retry/re-sign workflow.
 
-Latest local validation: backend and native/web typechecks plus lint pass; all 124
+Validation at `e8b6944`: backend and native/web typechecks plus lint pass; all 124
 serialized source/domain/SDK/PostgreSQL checks pass with no failures/skips. The new
 checks cover both BUY↔wallet-debit exclusion directions, revoked-digest non-reuse,
 exact transfer and burn receipts, concurrent reconciliation and lost-response
 non-rebroadcast. Production browser/build/export and physical acceptance were not
 rerun in this backend checkpoint.
 
-The HTTP constructor has **no default policy adapter**. Preparing/submitting remains
+At `e8b6944` the HTTP constructor had **no default policy adapter**. Slice 2 now
+wires a read-only independently issued assessment adapter; no issuer is connected
+or seeded, and the application role cannot approve itself. Preparing/submitting remains
 closed until actual operator/customer/deployment permissions, purpose-specific gas
 sponsorship and receipt finality are supplied by a trusted adapter. Env toggles,
 client location claims, London/Toronto placement and builder credentials alone
 cannot provide those permissions. Existing operation reads/unused revocation do
 not acquire spending authority. No region pin or geographic bypass was installed.
 
-Still unfinished: actual accepted account/deployment tests and remote migrations;
-supported bank/card payout or a complete user-approved crypto money-out journey;
-live Single/Combo fee/quote/submission factory wiring; durable scheduled observers
-and no-reference uncertainty investigation; Expo money-action review/recovery and
-funding hooks; security patches and connected device/production E2E. This checkpoint
-**starts Step 1; it does not complete all three Step 1 substeps**. Deposits stay off.
+The first checkpoint started Step 1. Slice 2 now wires the Node quote/submission,
+SELL and leased recovery paths; see its status for current engineering/acceptance
+gaps. Custom backend ACH/card payout is **not v1 scope**. Arbitrary-recipient/USDC
+transfer and client-hosted off-ramp coverage are not established by this owner-EOA
+collateral transfer. Deposits stay off.
 No accounts, deployment, remote SQL, live signatures or money movements were made.

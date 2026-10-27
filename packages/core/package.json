@@ -21,6 +21,7 @@
     "./markets": "./src/markets.ts",
     "./money": "./src/money.ts",
     "./validation": "./src/validation.ts",
+    "./sell-signing": "./src/sell-signing.ts",
     "./signing": "./src/signing.ts"
   },
   "dependencies": { "zod": "4.6.7" }

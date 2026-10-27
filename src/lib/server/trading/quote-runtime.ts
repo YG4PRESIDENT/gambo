@@ -53,9 +53,9 @@ export function createSDKSingleQuoteDependencies(session: SDKSession, ports: {
     prepare: (plan) => prepareSDKOrder(session, plan),
     async snapshot(input) {
       const [book, market, builder] = await Promise.all([
-        fetchOrderBook(session.client, { assetId: input.assetId }),
-        fetchMarketInfo(session.client, { conditionId: input.conditionId }),
-        fetchBuilderFeeRates(session.client, { builderCode: input.builderCode }),
+        fetchOrderBook(session.client, { assetId: input.assetId }, { retries: 0, timeout: 8000 }),
+        fetchMarketInfo(session.client, { conditionId: input.conditionId }, { retries: 0, timeout: 8000 }),
+        fetchBuilderFeeRates(session.client, { builderCode: input.builderCode }, { retries: 0, timeout: 8000 }),
       ]);
       if (!market.tokens.some((token) => token.assetId === input.assetId) || market.tickSize !== book.tickSize
         || market.negRisk !== book.negRisk) {

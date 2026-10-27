@@ -1,6 +1,6 @@
 # Gambo — core product contract
 
-**v0.6 · Option A and guest-first flow locked by founder; Phase 1 → Phase 2 order unchanged.** Provider capabilities below distinguish documented mechanisms from unverified account access. Implementation tasks: [BUILD-PLAN.md](BUILD-PLAN.md).
+**v0.7 · Option A, guest-first and v1 money-out scope locked by founder; Phase 1 → Phase 2 order unchanged.** Provider capabilities below distinguish documented mechanisms from unverified account access. Implementation tasks: [BUILD-PLAN.md](BUILD-PLAN.md).
 
 ## 1. The product
 
@@ -49,9 +49,13 @@ Funding uses platform-specific supported adapters, preserving the current draft.
 
 Singles/Baskets exit through sales of owned CLOB units; Combos through SELL RFQ quotes. Cash-out depends on actual liquidity, permission, size, price and confirmed execution. Resolution and authorized redemption return actual collateral; AutoRedeemer requires verified contract support and explicit appropriate permissions. Gas sponsorship does not grant signing authority.
 
+**V1 money-out scope:** supported personal crypto withdrawal plus a supported client-hosted off-ramp is sufficient; do not build custom direct-to-bank ACH/card payout on the backend. This scope decision is not evidence of asset/destination/widget support. The existing backend transfer only sends pinned collateral to the verified owner EOA; generic USDC transfer, arbitrary recipient addresses and the hosted off-ramp are not already implemented by that code.
+
 Bank/card off-ramp and external-wallet transfer are different routes. Integrate only verified destinations/providers, including required identity checks, asset conversion, fees and status tracking. Do not present an external-wallet transfer as a working bank withdrawal.
 
 Attach the registered bytes32 Builder Code to supported signed orders and use the endpoint-specific documented account/builder authentication. Disclose actual builder/platform fees and all-in quote terms. Maker pricing is included in the quote; show a numeric spread only when a defensible comparable reference exists, otherwise label it unavailable rather than invent a fee.
+
+**Jurisdiction configuration:** `ALLOWED_COUNTRIES` / `BLOCKED_COUNTRIES` / `BLOCKED_US_STATES` narrow new-position availability using independently verified customer facts. NY/NV are the initial app-level US blocks, not a conclusion that TX/OR/CA/FL or other states can use the installed global venue. Empty configuration fails closed; actual provider/operator/customer/deployment/sanctions permissions remain separate. Read, close and withdrawal need independent policies, not an OPEN denial propagated to all actions.
 
 **Architecture locked:** Expo → full Node API + durable Node worker → managed Postgres. Retain Privy, PostgreSQL locking and real money rails; no Cloudflare/Better Auth/D1/Superwall replacement. Implementation order is Node money-out → purchase → uncertainty, then native/web hooks, then dependency remediation and connected E2E.
 
