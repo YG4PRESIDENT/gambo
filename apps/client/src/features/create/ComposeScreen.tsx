@@ -11,6 +11,7 @@ import { useAccountBootstrap } from '../account/useAccountBootstrap';
 import { SharedSlipActions } from '../sharing/SharedSlipActions';
 import { decodeInterpretation, type Interpretation, type InterpretationAnswers } from './interpretation';
 import { acceptQuote, editSlip, getSlip, hydrateSlip, sealSlip, synchronizeSlip, useSlip, type Selection } from '../../state/slip';
+import { getFinancialReference, useFinancialReference } from '../../state/financial';
 
 function errorText(error: unknown, fallback: string): string {
   if (error instanceof Error && 'issues' in error && Array.isArray(error.issues)) {
@@ -25,6 +26,8 @@ export default function ComposeScreen() {
   const account = useAccountBootstrap(wallet);
   const slip = useSlip();
   const editor = slip.editor;
+  const financial = useFinancialReference();
+  const ownedSaveIntent = useRef<{ revisionId: string; editor: typeof editor } | null>(null);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -46,14 +49,59 @@ export default function ComposeScreen() {
     try { const draft = await sealSlip(); setNotice(`Saved revision ${draft.revision}. No quote or bet has been created.`); }
     catch (error) { setNotice(errorText(error, 'Check your exact selections and positive amount.')); }
   }
+  async function saveOwned() {
+    if (inFlight.current) return;
+    inFlight.current = true; setBusy(true); setNotice('');
+    const key = account.key, originalEditor = getSlip().editor;
+    try {
+      const draft = await sealSlip();
+      if (!wallet.authenticated) {
+        ownedSaveIntent.current = { revisionId: draft.id, editor: getSlip().editor };
+        await wallet.login();
+        setNotice('Your exact slip is retained. Sign-in only saves ownership; it cannot authorize a bet.');
+        return;
+      }
+      if (account.state !== 'ready') throw new Error('Finish account verification; your exact slip remains saved on this device.');
+      const guard = () => account.current.current === key && getSlip().editor === originalEditor;
+      const token = await wallet.getAccessToken();
+      if (!token || !guard()) throw new Error('Account or slip changed. Nothing was replaced.');
+      await synchronizeSlip(token, guard);
+      if (guard()) setNotice(`Saved revision ${draft.revision} to your account. No quote or bet was created.`);
+    } catch (error) { ownedSaveIntent.current = null; setNotice(errorText(error, 'Owned save is unavailable. Your local slip is retained.')); }
+    finally { inFlight.current = false; setBusy(false); }
+  }
+  useEffect(() => {
+    if (!wallet.authenticated || account.state !== 'ready' || !ownedSaveIntent.current) return;
+    const intent = ownedSaveIntent.current; ownedSaveIntent.current = null;
+    const key = account.key;
+    const guard = () => account.current.current === key && getSlip().editor === intent.editor && getSlip().revisions.at(-1)?.id === intent.revisionId;
+    if (!guard()) { setNotice('The slip changed during sign-in. Review it before saving to your account.'); return; }
+    inFlight.current = true; setBusy(true);
+    void (async () => {
+      try {
+        const token = await wallet.getAccessToken();
+        if (!token || !guard()) throw new Error('Account or exact slip changed during sign-in.');
+        await synchronizeSlip(token, guard);
+        if (guard()) setNotice('Your exact revision is saved to your account. Request fresh terms separately; nothing was purchased.');
+      } catch (error) { if (account.current.current === key) setNotice(errorText(error, 'Your local slip remains saved; owned sync is unavailable.')); }
+      finally { inFlight.current = false; setBusy(false); }
+    })();
+    // The explicit, in-memory Save intent is nonfinancial and cannot survive restart.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wallet.authenticated, account.state, account.key]);
   async function quote() {
-    if (inFlight.current || slip.pending) return;
+    if (inFlight.current || slip.pending || !getFinancialReference().ready || getFinancialReference().marker) return;
     inFlight.current = true; setBusy(true); setNotice('');
     const key = account.key, originalEditor = getSlip().editor, epoch = getSlip().contextEpoch;
     const guard = () => account.current.current === key && getSlip().editor === originalEditor && getSlip().contextEpoch === epoch;
     try {
       const draft = await sealSlip();
-      if (!wallet.authenticated) { router.push('/account'); return; }
+      if (!wallet.authenticated) {
+        ownedSaveIntent.current = { revisionId: draft.id, editor: getSlip().editor };
+        await wallet.login();
+        setNotice('Your exact slip is retained. After sign-in, request fresh terms; login cannot place a bet.');
+        return;
+      }
       if (account.state !== 'ready') throw new Error('Verify your account first; your slip remains saved.');
       const token = await wallet.getAccessToken();
       if (!token || !guard()) throw new Error('Account changed. Sign in and request fresh terms.');
@@ -63,7 +111,7 @@ export default function ComposeScreen() {
       if (!guard()) throw new Error('Account or slip changed. This quote was discarded.');
       const fresh = acceptQuote(result.quote, draft);
       router.push({ pathname: '/review/[quoteId]', params: { quoteId: fresh.id } });
-    } catch (error) { setNotice(`${errorText(error, 'Quote unavailable.')} No mode was changed and no bet was placed.`); }
+    } catch (error) { ownedSaveIntent.current = null; setNotice(`${errorText(error, 'Quote unavailable.')} No mode was changed and no bet was placed.`); }
     finally { inFlight.current = false; setBusy(false); }
   }
   async function interpret() {
@@ -133,8 +181,10 @@ export default function ComposeScreen() {
       <TextInput style={styles.amount} accessibilityLabel="Maximum all-in trading amount" keyboardType="decimal-pad" maxLength={40} editable={!locked} value={editor.stake} onChangeText={(stake) => change({ stake })} />
       <Text style={styles.muted}>Your all-in cap, including disclosed trading fees. No funds move when you save.</Text>
       <ActionButton title="Save slip" secondary disabled={locked || !hasSelections || !editor.text.trim()} onPress={() => void save()} />
-      <ActionButton title={wallet.authenticated ? 'Get a fresh quote' : 'Save slip & continue to sign in'} disabled={locked || !hasSelections || !editor.text.trim() || (wallet.authenticated && account.state !== 'ready')} onPress={() => void quote()} />
+      <ActionButton title="Save to my account" secondary disabled={locked || !hasSelections || !editor.text.trim()} onPress={() => void saveOwned()} />
+      <ActionButton title={wallet.authenticated ? 'Get a fresh quote' : 'Save slip & continue to sign in'} disabled={locked || !hasSelections || !editor.text.trim() || !financial.ready || !!financial.marker || (wallet.authenticated && account.state !== 'ready')} onPress={() => void quote()} />
     </View>
+    {financial.marker ? <View style={styles.warning}><Text accessibilityRole="alert">Reconcile the original wallet action before another purchase. Editing and saving your take still moves no money.</Text><Link href="/money">Check original money-out operation</Link></View> : null}
     {slip.pending ? <View style={styles.warning}><Text accessibilityRole="alert">Your previous submission needs reconciliation. Do not buy another copy.</Text><Link href="/account" style={styles.link}>Check the original operation</Link></View> : null}
     {wallet.authenticated && account.state !== 'ready' ? <View style={styles.warning}><Text accessibilityRole="alert">{account.message || 'Verifying account…'}</Text><ActionButton title="Retry account verification" disabled={account.state === 'loading'} onPress={account.retry} /></View> : null}
     {notice ? <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text> : null}

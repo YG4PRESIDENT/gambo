@@ -35,7 +35,7 @@ export default function BetsScreen() {
         const token = await adapter.current.getAccessToken();
         if (!active) return;
         if (!token) throw new Error('Sign in again to read your own bets.');
-        const view = await apiV1Request<PortfolioView>('/api/v1/portfolio', { token, signal: controller.signal });
+        const view = await apiV1Request<PortfolioView>('/api/v1/portfolio?refresh=true', { token, signal: controller.signal });
         if (active) setResult({ sessionKey, view, redemptions: null });
         if (active && view.snapshot) {
           try {
@@ -91,9 +91,9 @@ export default function BetsScreen() {
               <Text>Remaining cost basis: {position.costBasisUnits === null ? 'unknown' : `${formatUnits(BigInt(position.costBasisUnits))} pUSD · confirmed-fill FIFO`}</Text>
               <Text>Indicative value: {position.indicativeValueUnits === null ? 'unavailable' : `${formatUnits(BigInt(position.indicativeValueUnits))} pUSD (not a cash-out quote)`}</Text>
               <Text>Venue resolution: {position.resolution.state}. Final score alone does not settle this contract.</Text>
-              <Button title="Cash-out unavailable" disabled />
+              {position.resolution.state !== 'resolved' && BigInt(position.ownedUnits) > 0n ? <Link href={{ pathname: '/position', params: { action: 'sell', positionKey: position.key, sizeUnits: position.availableUnits ?? position.ownedUnits } }}>Request fresh cash-out terms</Link> : <Text>Cash-out requires fresh unreserved owned units.</Text>}
               <Text>{position.asset.kind === 'combo' ? 'Requires an available SELL RFQ with actual net proceeds.' : 'Requires fresh owned units and executable bid liquidity. Basket legs sell independently.'}</Text>
-              {position.resolution.state === 'resolved' ? <><Button title="Redemption not connected" disabled /><Text>Redemption needs supported owner authorization and a confirmed wallet receipt; resolution alone is not a payout.</Text></> : null}
+              {position.resolution.state === 'resolved' ? <><Link href={{ pathname: '/position', params: position.asset.kind === 'clob' ? { action: 'redeem', conditionId: position.asset.conditionId } : { action: 'redeem', positionId: position.asset.positionId } }}>Request exact redemption review</Link><Text>Only supported amount-bounded redemption is executable. Resolution alone is not a payout.</Text></> : null}
             </View>)}
           </> : null}
           {result?.redemptionError ? <Text>{result.redemptionError}</Text> : null}

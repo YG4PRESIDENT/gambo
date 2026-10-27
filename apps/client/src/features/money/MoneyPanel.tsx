@@ -13,11 +13,9 @@ export function MoneyPanel({ status, loading = false, error, onRefresh }: {
   return <View style={styles.panel}>
     <Text accessibilityRole="header" style={styles.heading}>Money</Text>
     <Text>Spendable pUSD balance: not verified here.</Text>
-    <Text>Deposits and withdrawals are not enabled. No money is moved by this screen.</Text>
+    <Text>Deposits require an accepted funding and money-out route. Money-out below requires its own exact review and owner signature; opening this screen moves nothing.</Text>
     {readiness.blockers.map((blocker) => <Text key={blocker}>• {blocker}</Text>)}
-    <Text accessibilityRole="button" accessibilityState={{ disabled: true }} style={styles.unavailable}>Add money — unavailable</Text>
-    <Text accessibilityRole="button" accessibilityState={{ disabled: true }} style={styles.unavailable}>Transfer crypto — unavailable</Text>
-    <Text accessibilityRole="button" accessibilityState={{ disabled: true }} style={styles.unavailable}>Bank/card payout — unavailable</Text>
+    <Text>Custom bank/card payout is not offered. External USDC conversion and arbitrary-destination transfers are not verified by the current adapter.</Text>
     {error ? <Text accessibilityRole="alert">{error}</Text> : null}
     {onRefresh ? <Button title={loading ? 'Checking status…' : 'Refresh verified account status'} disabled={loading} onPress={onRefresh} /> : null}
     {plan ? <View style={styles.panel}>
@@ -48,5 +46,4 @@ export function MoneyPanel({ status, loading = false, error, onRefresh }: {
 const styles = StyleSheet.create({
   panel: { gap: 14 }, heading: { fontSize: 24, fontWeight: '700' }, label: { fontWeight: '600' },
   leg: { gap: 8, padding: 14, borderWidth: 1, borderColor: '#aaa', borderRadius: 10 },
-  unavailable: { padding: 14, borderRadius: 8, backgroundColor: '#e5e5e5', color: '#555' },
 });

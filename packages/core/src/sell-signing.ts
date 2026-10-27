@@ -1,5 +1,5 @@
 import { z } from './validation';
-import { exitQuoteSchema, type ExitQuote } from './exits';
+import { exitQuoteSchema, exitReviewSchema, type ExitQuote } from './exits';
 import { unitsSchema } from './money';
 import { addressSchema, orderMessageSchema, orderTypedDataSchema, signatureSchema } from './signing';
 
@@ -19,6 +19,22 @@ export type SellChallenge=z.infer<typeof sellChallengeSchema>;
 export const sellFillSchema=z.object({id:z.string().min(1).max(256),positionId:z.string(),quantityUnits:unitsSchema,grossReceiveUnits:unitsSchema,
   platformFeeUnits:unitsSchema,builderFeeUnits:unitsSchema,netReceiveUnits:unitsSchema,transactionHash:z.string().regex(/^0x[0-9a-fA-F]{64}$/)}).strict();
 export type SellFill=z.infer<typeof sellFillSchema>;
+export const sellOperationViewSchema = z.object({
+  id: z.uuid(), ownerId: z.uuid(), walletId: z.uuid(), quoteId: z.uuid(), purpose: z.literal('sell_owned_position'),
+  state: z.enum(['awaiting_signature', 'submitting', 'submitted', 'unknown', 'partially_filled', 'filled', 'revoked']),
+  challenge: sellChallengeSchema, providerRef: z.string().min(1).max(300).nullable(),
+  fills: z.array(sellFillSchema).max(500), recovery: z.enum(['not_needed', 'pending', 'manual_review']),
+  mayResubmit: z.literal(false), balanceCredited: z.literal(false),
+  intent: z.object({ id: z.uuid(), state: z.literal('awaiting_exit_signature'), review: exitReviewSchema }).strict().optional(),
+}).strict().superRefine((value, ctx) => {
+  const challenge = value.challenge;
+  if (value.id !== challenge.id || value.ownerId !== challenge.ownerId || value.walletId !== challenge.walletId
+    || value.quoteId !== challenge.quote.id || challenge.quote.ownerId !== value.ownerId || challenge.quote.walletId !== value.walletId
+    || value.intent && (value.intent.id !== value.id || JSON.stringify(value.intent.review.quote) !== JSON.stringify(challenge.quote))) {
+    ctx.addIssue({ code: 'custom', message: 'Original SELL operation identity does not match its signing review' });
+  }
+});
+export type SellOperationView = z.infer<typeof sellOperationViewSchema>;
 export function validateSellChallenge(raw:unknown,expected:ExitQuote,ownerEoa:string,now=Date.now()):SellChallenge{
   const value=sellChallengeSchema.parse(raw),quote=exitQuoteSchema.parse(expected),order=value.typedData.message.contents;
   const asset=quote.asset.kind==='combo'?quote.asset.positionId:quote.asset.tokenId;

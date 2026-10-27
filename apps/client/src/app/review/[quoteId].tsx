@@ -7,6 +7,7 @@ import { assertQuoteMatchesDraft, type BuyQuote, type DraftRevision } from '@gam
 import { validateReviewedChallenge, type SigningChallenge } from '@gambo/core/signing';
 import { apiRequest, prepareTrade } from '../../api';
 import { clearQuote, getSlip, recordSubmission, useSlip } from '../../state/slip';
+import { getFinancialReference, useFinancialReference } from '../../state/financial';
 import { useGamboWallet } from '../../wallet/useGamboWallet';
 import type { WalletAdapter } from '../../wallet/context';
 
@@ -26,6 +27,7 @@ function checkTerms(challenge: SigningChallenge, quote: BuyQuote, draft: DraftRe
 }
 function ReviewContent({ quoteId, wallet }: { quoteId: string; wallet: WalletAdapter }) {
   const slip = useSlip();
+  const financial = useFinancialReference();
   const [challenge, setChallenge] = useState<SigningChallenge | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -49,7 +51,7 @@ function ReviewContent({ quoteId, wallet }: { quoteId: string; wallet: WalletAda
   useEffect(() => {
     let active = true;
     // Remounts are keyed to quote and account; stale results are hidden when quote is absent.
-    if (!wallet.authenticated || !wallet.ready || !wallet.address || !quote || !draft || !slip.synced || slip.pending || quote.mode === 'basket') return;
+    if (!wallet.authenticated || !wallet.ready || !wallet.address || !quote || !draft || !slip.synced || slip.pending || !financial.ready || financial.marker || quote.mode === 'basket') return;
     const address = wallet.address;
     const ownerId = slip.synced.ownerId;
     void (async () => {
@@ -65,14 +67,14 @@ function ReviewContent({ quoteId, wallet }: { quoteId: string; wallet: WalletAda
     return () => { active = false; };
     // Ephemeral adapter function identity is not financial context.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wallet.authenticated, wallet.userId, wallet.ready, wallet.address, quoteId, quote, draft, slip.synced?.ownerId, slip.pending]);
+  }, [wallet.authenticated, wallet.userId, wallet.ready, wallet.address, quoteId, quote, draft, slip.synced?.ownerId, slip.pending, financial.ready, financial.marker]);
   async function lockIn() {
-    if (!challenge || !quote || !draft || !reviewed || inFlight.current || slip.pending || !wallet.address || !visible.current) return;
+    if (!challenge || !quote || !draft || !reviewed || inFlight.current || slip.pending || !getFinancialReference().ready || getFinancialReference().marker || !wallet.address || !visible.current) return;
     inFlight.current = true; setBusy(true); setMessage('');
     const address = wallet.address;
     let journaled = false;
     try {
-      const isCurrent = () => visible.current && currentAddress.current === address && getSlip().quote?.id === quote.id && getSlip().revisions.at(-1)?.id === draft.id && !getSlip().pending;
+      const isCurrent = () => visible.current && currentAddress.current === address && getSlip().quote?.id === quote.id && getSlip().revisions.at(-1)?.id === draft.id && !getSlip().pending && getFinancialReference().ready && !getFinancialReference().marker;
       if (!isCurrent()) throw new Error('Account or quote changed. Request fresh terms.');
       checkTerms(challenge, quote, draft, address);
       // Explicit reviewed action ONLY. Effects, restore, focus and link-open never sign.
@@ -107,17 +109,20 @@ function ReviewContent({ quoteId, wallet }: { quoteId: string; wallet: WalletAda
       <Text>Maximum trading debit: {formatUnits(BigInt(quote.cost.totalDebitUnits))} pUSD</Text>
       <Text>Maximum platform fee: {formatUnits(BigInt(quote.cost.platformFeeUnits))} · maximum builder fee: {formatUnits(BigInt(quote.cost.builderFeeUnits))} pUSD</Text>
       <Text>Maker pricing is included in the quote; a separate numeric spread is not available.</Text>
+      <Link href="/money">Need collateral? Check a supported funding route separately</Link>
+      <Text>Opening funding invalidates these quote terms. Returning or closing a funding window never places this bet.</Text>
       {quote.mode === 'basket' ? <>{quote.allocations.map((allocation) => <Text key={allocation.legKey}>{allocation.legKey}: {formatUnits(BigInt(allocation.cost.totalDebitUnits))} pUSD all-in</Text>)}<Text accessibilityRole="alert">Basket execution requires a purpose-specific multi-order signing/review route. The existing Single/Combo Lock In cannot authorize a Basket.</Text><Button title="Basket Lock In — provider signing route required" disabled onPress={() => undefined} /></> : null}
-      <Text>Actual quote expiry: {quote.expiresAt}</Text>
+      <Text>Actual quote expiry: {quote.expiresAt} · {Math.max(0, Math.ceil((Date.parse(quote.expiresAt) - now) / 1000))}s remaining</Text>
       {expired ? <Text accessibilityRole="alert">Quote expired. Return to Create for fresh terms. No automatic requote or purchase.</Text> : null}
     </> : null}
     {challenge && quote ? <>
       {challenge.review.labels.map((label, index) => <Text key={index}>{label}</Text>)}
       <Text>Potential winning return including stake: {formatUnits(BigInt(challenge.review.order.takerAmount))} pUSD, subject to settlement rules. Not a guaranteed profit.</Text>
       <Text selectable>Personal Deposit Wallet: {challenge.review.depositWallet}</Text>
-      <Button title={reviewed ? '✓ Exact terms reviewed' : 'I reviewed this revision, fees, debit and expiry'} disabled={busy || expired || !!slip.pending} onPress={() => setReviewed((value) => !value)} />
-      <Button title={busy ? 'Signing/submitting…' : 'Lock In Supertake'} disabled={busy || expired || !!slip.pending || !reviewed || !wallet.ready} onPress={() => void lockIn()} />
+      <Button title={reviewed ? '✓ Exact terms reviewed' : 'I reviewed this revision, fees, debit and expiry'} disabled={busy || expired || !!slip.pending || !financial.ready || !!financial.marker} onPress={() => setReviewed((value) => !value)} />
+      <Button title={busy ? 'Signing/submitting…' : 'Lock In'} disabled={busy || expired || !!slip.pending || !financial.ready || !!financial.marker || !reviewed || !wallet.ready} onPress={() => void lockIn()} />
     </> : null}
+    {financial.marker ? <><Text accessibilityRole="alert">The original wallet action must be reconciled before another purchase.</Text><Link href="/money">Check original money-out status</Link></> : null}
     {slip.pending ? <Text accessibilityRole="alert">A submission marker is retained for challenge {slip.pending.challengeId}. A timeout is not failure. Reconcile status before any new purchase.</Text> : null}
     {message ? <Text accessibilityRole="alert">{message}</Text> : null}
   </ScrollView></SafeAreaView>;

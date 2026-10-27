@@ -13,7 +13,7 @@ export function apiBase(): string {
 }
 export async function apiRequest(path: string, options: { token?: string | null; body?: unknown; signal?: AbortSignal } = {}) {
   if (!path.startsWith('/api/')) throw new Error('Invalid API path');
-  const response = await fetch(`${apiBase()}${path}`, { method: options.body === undefined ? 'GET' : 'POST', signal: options.signal ?? AbortSignal.timeout(15_000), headers: {
+  const response = await fetch(`${apiBase()}${path}`, { method: options.body === undefined ? 'GET' : 'POST', redirect: 'error', signal: options.signal ?? AbortSignal.timeout(15_000), headers: {
     ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
     ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
   }, ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }) });
@@ -32,7 +32,7 @@ export async function apiV1Request<T>(path: string, options: { token?: string | 
   const method = options.method ?? (options.body === undefined ? 'GET' : /^\/api\/v1\/drafts\/[\da-f-]{36}$/i.test(path) ? 'PUT' : 'POST');
   if (method === 'GET' && options.body !== undefined) throw new Error('GET cannot carry an action body');
   const response = await fetch(`${apiBase()}${path}`, {
-    method,
+    method, redirect: 'error', // Never replay an authorized POST through an HTTP redirect.
     signal: options.signal ?? AbortSignal.timeout(15_000),
     headers: { Accept: 'application/json', ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
       ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }) },

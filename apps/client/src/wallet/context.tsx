@@ -1,6 +1,9 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { validateFundingPlan, type FundingPlan, type SigningChallenge, type TradeReview } from '@gambo/core/signing';
 import type { WalletLinkChallenge, WalletLinkReview } from '@gambo/core/account';
+import type { SellChallenge } from '@gambo/core/sell-signing';
+import type { ExitQuote } from '@gambo/core/exits';
+import type { WalletActionChallenge, WalletActionReview } from '@gambo/core/wallet-actions';
 
 export type SignerStatus = 'initializing' | 'signed-out' | 'wallet-missing' | 'connection-required' | 'connected' | 'recovery-required';
 export type RecoveryMethod = 'privy' | 'google-drive' | 'icloud';
@@ -22,6 +25,8 @@ export type WalletAdapter = {
   logout(): Promise<void>;
   getAccessToken(): Promise<string | null>;
   signReviewedTrade(challenge: SigningChallenge, review: TradeReview): Promise<string>;
+  signReviewedSell(challenge: SellChallenge, review: ExitQuote): Promise<string>;
+  signWalletAction(challenge: WalletActionChallenge, review: WalletActionReview): Promise<string>;
   signerStatus: SignerStatus;
   ensurePersonalWallet(): Promise<void>;
   createPersonalWallet(): Promise<void>;
@@ -30,7 +35,7 @@ export type WalletAdapter = {
 };
 export type FundingAdapter = { configured: boolean; fund(planId: string): Promise<void> };
 const unavailable = async (): Promise<never> => { throw new Error('Privy is not configured. Create the application and native client first.'); };
-const WalletContext = createContext<WalletAdapter>({ configured: false, ready: false, authenticated: false, userId: null, address: null, login: unavailable, logout: unavailable, getAccessToken: async () => null, signReviewedTrade: unavailable, signerStatus: 'initializing', ensurePersonalWallet: unavailable, createPersonalWallet: unavailable, recoverPersonalWallet: unavailable, signWalletLink: unavailable });
+const WalletContext = createContext<WalletAdapter>({ configured: false, ready: false, authenticated: false, userId: null, address: null, login: unavailable, logout: unavailable, getAccessToken: async () => null, signReviewedTrade: unavailable, signReviewedSell: unavailable, signWalletAction: unavailable, signerStatus: 'initializing', ensurePersonalWallet: unavailable, createPersonalWallet: unavailable, recoverPersonalWallet: unavailable, signWalletLink: unavailable });
 const FundingContext = createContext<FundingAdapter>({ configured: false, fund: unavailable });
 export function AdapterProvider({ wallet, funding, children }: { wallet: WalletAdapter; funding: FundingAdapter; children: ReactNode }) {
   return <WalletContext.Provider value={wallet}><FundingContext.Provider value={funding}>{children}</FundingContext.Provider></WalletContext.Provider>;

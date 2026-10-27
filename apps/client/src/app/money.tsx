@@ -6,6 +6,8 @@ import { moneyOperationSchema, moneyPlanSchema, UNCONFIGURED_MONEY_READINESS, ty
 import { apiV1Request } from '../api';
 import { useGamboWallet } from '../wallet/useGamboWallet';
 import { MoneyPanel } from '../features/money/MoneyPanel';
+import { FinancialActionPanel } from '../features/money/FinancialActionPanel';
+import { FundingPanel } from '../features/money/FundingPanel';
 
 export default function MoneyScreen() {
   const wallet = useGamboWallet();
@@ -61,6 +63,8 @@ export default function MoneyScreen() {
       {!wallet.authenticated ? <Text>Sign in from Account to read your personal money status. No financial action runs on opening this page.</Text> : null}
       <MoneyPanel status={wallet.authenticated && statusOwner === sessionKey ? status : null} loading={loading} error={error}
         onRefresh={wallet.authenticated ? refresh : undefined} />
+      <FundingPanel />
+      <FinancialActionPanel />
     </ScrollView>
   </SafeAreaView>;
 }

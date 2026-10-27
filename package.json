@@ -11,6 +11,9 @@
     "build": "next build",
     "setup:check": "node tools/setup-local.mjs --check",
     "setup:local": "node tools/setup-local.mjs --init",
+    "solo:local": "npm exec --yes --package=node@24.22.1 -- node tools/dev-solo.mjs",
+    "solo:stop": "node tools/dev-solo.mjs --stop",
+    "postinstall": "node tools/dependency-compat.mjs",
     "start": "next start --hostname 127.0.0.1 --port 3010",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
@@ -39,6 +42,13 @@
     "server-only": "0.0.1",
     "viem": "2.56.5",
     "zod": "3.25.76"
+  },
+  "overrides": {
+    "ws@8": "8.22.0",
+    "node-forge": "1.4.2",
+    "uuid@8": "11.1.1",
+    "uuid@9": "11.1.1",
+    "decode-uri-component": "0.5.1"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.11",

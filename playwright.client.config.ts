@@ -24,7 +24,7 @@ export default defineConfig({
       env: { NEXT_TELEMETRY_DISABLED: '1', GAMBO_TRADING_ENABLED: 'false' },
     },
     {
-      command: 'npm exec --workspace=@gambo/client -- expo start --web --host localhost --port 8081 --max-workers 2',
+      command: 'npm exec --workspace=@gambo/client -- expo start --web --host localhost --port 8081 --max-workers 1',
       url: 'http://localhost:8081/status', timeout: 180_000, reuseExistingServer: false, stdout: 'pipe', stderr: 'pipe',
       env: { CI: '1', BROWSER: 'none', EXPO_NO_TELEMETRY: '1', EXPO_PUBLIC_API_URL: 'http://127.0.0.1:3012', EXPO_PUBLIC_PRIVY_APP_ID: '', EXPO_PUBLIC_PRIVY_NATIVE_CLIENT_ID: '' },
     },

@@ -9,6 +9,7 @@
     "./catalog-entities": "./src/catalog-entities.ts",
     "./exits": "./src/exits.ts",
     "./funding": "./src/funding.ts",
+    "./financial-recovery": "./src/financial-recovery.ts",
     "./interpretation": "./src/interpretation.ts",
     "./operations": "./src/operations.ts",
     "./portfolio": "./src/portfolio.ts",

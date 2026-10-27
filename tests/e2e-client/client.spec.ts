@@ -85,3 +85,41 @@ test('Expo catalog outages are visible, not replaced by invented games', async (
   await expect(page.getByRole('alert')).toHaveText('Catalog temporarily unavailable');
   await expect(page.getByRole('button', { name: /Broncos vs\. Chiefs:/ })).toHaveCount(0);
 });
+
+test('owned Save opens the identity boundary without losing the guest revision or posting a purchase', async ({ page }) => {
+  const posts: string[] = [];
+  page.on('request', (request) => { if (request.method() === 'POST' && request.url().includes('/api/')) posts.push(request.url()); });
+  await page.route('**/api/catalog?*', (route) => route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*' }, json: { markets: event.markets, priceKind: 'indicative' } }));
+  await page.goto('/');
+  await page.getByLabel('Your sports take').fill('Chiefs win this exact game.');
+  await page.getByRole('link', { name: 'Or choose market outcomes yourself', exact: true }).click();
+  await page.getByRole('button', { name: 'Broncos vs. Chiefs: Chiefs', exact: true }).click();
+  await page.getByRole('button', { name: 'Review slip (1)', exact: true }).click();
+  await page.getByLabel('Maximum all-in trading amount').fill('30.000001');
+  await page.getByRole('button', { name: 'Save to my account', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Privy is not configured' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Your sports take')).toHaveValue('Chiefs win this exact game.');
+  await expect(page.getByLabel('Maximum all-in trading amount')).toHaveValue('30.000001');
+  await expect(page.getByText('Broncos vs. Chiefs — Chiefs', { exact: true })).toBeVisible();
+  expect(posts).toEqual([]);
+});
+
+test('cold-restored uncertain money-out retains its identity without signer, replay or foreign-owner disclosure', async ({ page }) => {
+  // Reference-only fixture, NOT an authenticated account, live withdrawal or provider receipt.
+  const reference = { kind: 'wallet', operationId: '891fd925-8564-442f-b224-b2d2c3707503', ownerId: 'a6841648-7483-4c5a-9747-4a890ad0e916',
+    walletId: '773a78f6-4bfb-4a51-b3f9-72408b754415', ownerDid: 'did:privy:unfundedfixture', ownerEoa: `0x${'1'.repeat(40)}`, phase: 'submitting' };
+  await page.addInitScript((value) => localStorage.setItem('gambo.financial-reference.v1', JSON.stringify(value)), reference);
+  const posts: string[] = [];
+  page.on('request', (request) => { if (request.method() === 'POST' && request.url().includes('/api/')) posts.push(request.url()); });
+  await page.goto('/money');
+  await expect(page.getByText('Sign back in to the original personal wallet', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Sign and submit/ })).toHaveCount(0);
+  await expect(page.getByText(reference.operationId, { exact: false })).toHaveCount(0);
+  await page.reload();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('gambo.financial-reference.v1')!))).toEqual(reference);
+  await page.goto('/');
+  await expect(page.getByText('Reconcile the original wallet action before another purchase.', { exact: false })).toBeVisible();
+  expect(posts).toEqual([]);
+});
