@@ -1,6 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 
-const pointerKey = 'gambo.slip.v1.pointer';
+const prefix = process.env.EXPO_PUBLIC_SANDBOX_EXECUTION_MODE === 'true' ? 'gambo.sandbox.slip.v1' : 'gambo.slip.v1';
+const pointerKey = `${prefix}.pointer`;
 const chunkSize = 1500; // ASCII bytes, comfortably below older 2 KiB Keychain limits.
 const maxChunks = 128;
 type Pointer = { slot: 0 | 1; count: number };
@@ -16,7 +17,7 @@ export async function readSlipBytes(): Promise<string | null> {
   if (!current) return null;
   const parts: string[] = [];
   for (let i = 0; i < current.count; i++) {
-    const part = await SecureStore.getItemAsync(`gambo.slip.v1.${current.slot}.${i}`);
+    const part = await SecureStore.getItemAsync(`${prefix}.${current.slot}.${i}`);
     if (part === null) throw new Error('Saved slip is incomplete. It was not restored.');
     parts.push(part);
   }
@@ -29,6 +30,6 @@ export async function writeSlipBytes(value: string): Promise<void> {
   if (count > maxChunks) throw new Error('Slip storage is full. This change was not saved.');
   const current = pointer(await SecureStore.getItemAsync(pointerKey));
   const slot = current?.slot === 0 ? 1 : 0;
-  for (let i = 0; i < count; i++) await SecureStore.setItemAsync(`gambo.slip.v1.${slot}.${i}`, encoded.slice(i * chunkSize, (i + 1) * chunkSize), { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+  for (let i = 0; i < count; i++) await SecureStore.setItemAsync(`${prefix}.${slot}.${i}`, encoded.slice(i * chunkSize, (i + 1) * chunkSize), { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
   await SecureStore.setItemAsync(pointerKey, JSON.stringify({ slot, count }), { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
 }

@@ -97,27 +97,27 @@ function ReviewContent({ quoteId, wallet }: { quoteId: string; wallet: WalletAda
   const expired = !quote || Date.parse(quote.expiresAt) <= now || (challenge !== null && Date.parse(challenge.expiresAt) <= now);
   return <SafeAreaView style={{ flex: 1 }}><ScrollView contentContainerStyle={{ padding: 24, gap: 16 }}>
     <Link href="/" dismissTo>Back to Create / request fresh terms</Link>
-    <Text style={{ fontSize: 24, fontWeight: '700' }}>Review before you lock in.</Text>
+    <Text style={{ fontSize: 24, fontWeight: '700' }}>Ready to back it?</Text>
     {!wallet.authenticated ? <><Text>Sign in before reviewing your own executable quote.</Text><Link href="/account">Account</Link></> : null}
     {!quote ? <Text accessibilityRole="alert">No current reviewed quote is available. Restarts, account changes, funding interruptions and backgrounding require a fresh quote. Opening a link never authorizes a purchase.</Text> : null}
     {quote && draft ? <>
       <Text>{quote.mode === 'combo' ? 'Actual Combo — all selected legs must win under venue settlement/void rules.' : quote.mode === 'basket' ? 'Independent weighted Basket — each leg settles separately; partial execution is possible.' : 'Single contract'}</Text>
       {slip.editor.selections.map((selection, index) => <Text key={index}>{selection.label}</Text>)}
       <Text selectable>Immutable revision: {draft.id}</Text>
-      <Text>Maximum approved debit: {formatUnits(BigInt(draft.input.budgetUnits))} pUSD</Text>
-      <Text>Principal: {formatUnits(BigInt(quote.cost.principalUnits))} pUSD</Text>
-      <Text>Maximum trading debit: {formatUnits(BigInt(quote.cost.totalDebitUnits))} pUSD</Text>
-      <Text>Maximum platform fee: {formatUnits(BigInt(quote.cost.platformFeeUnits))} · maximum builder fee: {formatUnits(BigInt(quote.cost.builderFeeUnits))} pUSD</Text>
+      <Text>Stake: ${formatUnits(BigInt(draft.input.budgetUnits))}</Text>
+      <Text>Bet amount: ${formatUnits(BigInt(quote.cost.principalUnits))}</Text>
+      <Text>Total up to: ${formatUnits(BigInt(quote.cost.totalDebitUnits))}</Text>
+      <Text>Platform fee up to: ${formatUnits(BigInt(quote.cost.platformFeeUnits))} · builder fee up to: ${formatUnits(BigInt(quote.cost.builderFeeUnits))}</Text>
       <Text>Maker pricing is included in the quote; a separate numeric spread is not available.</Text>
       <Link href="/money">Need collateral? Check a supported funding route separately</Link>
       <Text>Opening funding invalidates these quote terms. Returning or closing a funding window never places this bet.</Text>
-      {quote.mode === 'basket' ? <>{quote.allocations.map((allocation) => <Text key={allocation.legKey}>{allocation.legKey}: {formatUnits(BigInt(allocation.cost.totalDebitUnits))} pUSD all-in</Text>)}<Text accessibilityRole="alert">Basket execution requires a purpose-specific multi-order signing/review route. The existing Single/Combo Lock In cannot authorize a Basket.</Text><Button title="Basket Lock In — provider signing route required" disabled onPress={() => undefined} /></> : null}
+      {quote.mode === 'basket' ? <>{quote.allocations.map((allocation) => <Text key={allocation.legKey}>{allocation.legKey}: ${formatUnits(BigInt(allocation.cost.totalDebitUnits))}</Text>)}<Text accessibilityRole="alert">Basket execution requires a purpose-specific multi-order signing/review route. The existing Single/Combo Lock In cannot authorize a Basket.</Text><Button title="Basket Lock In — provider signing route required" disabled onPress={() => undefined} /></> : null}
       <Text>Actual quote expiry: {quote.expiresAt} · {Math.max(0, Math.ceil((Date.parse(quote.expiresAt) - now) / 1000))}s remaining</Text>
       {expired ? <Text accessibilityRole="alert">Quote expired. Return to Create for fresh terms. No automatic requote or purchase.</Text> : null}
     </> : null}
     {challenge && quote ? <>
       {challenge.review.labels.map((label, index) => <Text key={index}>{label}</Text>)}
-      <Text>Potential winning return including stake: {formatUnits(BigInt(challenge.review.order.takerAmount))} pUSD, subject to settlement rules. Not a guaranteed profit.</Text>
+      <Text>Potential payout: ${formatUnits(BigInt(challenge.review.order.takerAmount))}</Text>
       <Text selectable>Personal Deposit Wallet: {challenge.review.depositWallet}</Text>
       <Button title={reviewed ? '✓ Exact terms reviewed' : 'I reviewed this revision, fees, debit and expiry'} disabled={busy || expired || !!slip.pending || !financial.ready || !!financial.marker} onPress={() => setReviewed((value) => !value)} />
       <Button title={busy ? 'Signing/submitting…' : 'Lock In'} disabled={busy || expired || !!slip.pending || !financial.ready || !!financial.marker || !reviewed || !wallet.ready} onPress={() => void lockIn()} />

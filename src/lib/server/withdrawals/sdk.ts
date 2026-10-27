@@ -1,7 +1,7 @@
 import 'server-only';
 import { createPublicClient, PositionFilterType, SignerType, WalletType,
   erc20TransferCall, routerRedeemCall, type SecureClient, type ServiceClient, type TransactionCall } from '@polymarket/client';
-import { fetchTransaction, isWalletDeployed, prepareErc20Transfer, prepareRedeemPositions } from '@polymarket/client/actions';
+import { fetchTransaction, isWalletDeployed, prepareErc20Transfer, prepareRedeemPositions, prepareGaslessTransaction } from '@polymarket/client/actions';
 import { RelayerExecuteResponseSchema } from '@polymarket/bindings/relayer';
 import { hashTypedData, verifyTypedData, type TypedData } from 'viem';
 import { z } from '@gambo/core/validation';
@@ -9,6 +9,7 @@ import { parseUnits, positiveUnitsSchema } from '@gambo/core/money';
 import { walletBatchSchema, walletCallSchema, validateWalletActionChallenge, type WalletActionChallenge,
   type WalletActionReview, type WalletBatch } from '@gambo/core/wallet-actions';
 import type { OwnedPosition } from '@gambo/core/portfolio';
+import { collateralUnwrapCalls } from '@gambo/core/collateral-offramp';
 import { walletSetupRequirements } from '../accounts/wallet';
 import { ApiError } from '../api-v1';
 
@@ -94,6 +95,10 @@ export async function prepareSDKMoneyOut(input: { client: SecureClient; wallet: 
       recipientAddress: wallet.ownerEoa, metadata };
     expected = callsFromSDK([erc20TransferCall(request.tokenAddress as never, request.recipientAddress as never, request.amount)]);
     typedData = await captureBatch(await prepareErc20Transfer(client, request), client.account.signer);
+  } else if (terms.kind === 'unwrap_collateral_to_usdce') {
+    expected = collateralUnwrapCalls(terms);
+    typedData = await captureBatch(await prepareGaslessTransaction(client, { metadata,
+      calls: expected.map((call) => ({ to: call.target, value: 0n, data: call.data as `0x${string}` })) }), client.account.signer);
   } else {
     expected = expectedRedemptionCalls(terms, input.positions ?? []);
     const request = terms.target.kind === 'combo' ? { positionId: terms.target.positionId, metadata } : { conditionId: terms.target.conditionId, metadata };

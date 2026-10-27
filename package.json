@@ -21,6 +21,7 @@
     "worker:reconcile": "node --conditions=react-server --env-file-if-exists=.env.local --import tsx tools/reconcile-financials.ts",
     "test:e2e": "playwright test",
     "test:e2e:client": "playwright test --config playwright.client.config.ts",
+    "test:e2e:sandbox": "playwright test --config playwright.sandbox.config.ts",
     "dev:client": "npm run start --workspace=@gambo/client",
     "client:web": "npm run web --workspace=@gambo/client",
     "client:ios": "npm run ios --workspace=@gambo/client",
@@ -41,14 +42,15 @@
     "react-dom": "19.3.0",
     "server-only": "0.0.1",
     "viem": "2.56.5",
-    "zod": "3.25.76"
+    "zod": "4.6.7"
   },
   "overrides": {
     "ws@8": "8.22.0",
     "node-forge": "1.4.2",
     "uuid@8": "11.1.1",
     "uuid@9": "11.1.1",
-    "decode-uri-component": "0.5.1"
+    "decode-uri-component": "0.5.1",
+    "zod": "$zod"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.11",

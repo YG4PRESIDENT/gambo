@@ -47,6 +47,10 @@ const secretsFile = join(state, 'database.json');
 if (!existsSync(secretsFile)) privateWrite(secretsFile, JSON.stringify({ adminPassword: randomBytes(32).toString('hex'),
   rolePassword: randomBytes(32).toString('hex'), jwtSecret: randomBytes(48).toString('base64') }));
 const secrets = JSON.parse(readFileSync(secretsFile, 'utf8'));
+const localConfiguration = environment(join(root, '.env.local'));
+const sandboxMode = (process.env.SANDBOX_EXECUTION_MODE ?? localConfiguration.SANDBOX_EXECUTION_MODE ?? 'true') === 'true';
+const sandboxKeyFile = join(state, 'sandbox-key');
+if (sandboxMode && !existsSync(sandboxKeyFile)) privateWrite(sandboxKeyFile, randomBytes(48).toString('hex'));
 const children = [];
 let gateway, stopping = false;
 function record() { privateWrite(manifest, JSON.stringify({ root, pid: process.pid, appUrl,
@@ -130,6 +134,7 @@ async function main() {
     sql(`BEGIN;\n${source}\nINSERT INTO gambo_local_migrations(name,sha256) VALUES ('${name}','${hash}');\nCOMMIT;`); migrationCount++;
   }
   console.log(`Applied/verified ${migrationCount} migrations on LOCAL gambo_local (127.0.0.1:${ports.database}). No hosted migrations.`);
+  if (sandboxMode) sql(readFileSync(join(root, 'tools/sandbox-schema.sql'), 'utf8'));
   if (process.argv.includes('--migrate-only')) {
     command(join(pg, 'pg_ctl'), ['-D', data, '-m', 'fast', '-w', 'stop']);
     console.log('Local database checks complete; data preserved and temporary server stopped.'); return;
@@ -160,7 +165,9 @@ async function main() {
     } catch { if (!response.headersSent) response.writeHead(503); response.end(); }
   });
   await new Promise((done, reject) => { gateway.once('error', reject); gateway.listen(ports.gateway, '127.0.0.1', done); });
-  const serverEnv = { ...process.env, ...environment(join(root, '.env.local')),
+  const serverEnv = { ...process.env, ...localConfiguration,
+    GAMBO_LOCAL_PROFILE: 'true', SANDBOX_EXECUTION_MODE: String(sandboxMode),
+    ...(sandboxMode ? { GAMBO_SANDBOX_JWT_SECRET: readFileSync(sandboxKeyFile, 'utf8') } : {}),
     SUPABASE_URL: `http://127.0.0.1:${ports.gateway}`, SUPABASE_SERVICE_ROLE_KEY: token,
     GAMBO_CLIENT_ORIGINS: `${appUrl},http://127.0.0.1:${ports.expo}`,
     GAMBO_TRADING_ENABLED: 'false', GAMBO_EXITS_ENABLED: 'false', NODE_OPTIONS: '--max-old-space-size=768', NEXT_TELEMETRY_DISABLED: '1' };
@@ -172,17 +179,17 @@ async function main() {
   const clientEnv = {};
   for (const key of ['PATH','HOME','USER','LOGNAME','SHELL','TMPDIR','LANG','TERM','DEVELOPER_DIR','SDKROOT']) if (process.env[key]) clientEnv[key] = process.env[key];
   const clientConfiguration = environment(join(root, 'apps/client/.env.local'));
-  const publicKeys = new Set(['EXPO_PUBLIC_API_URL', 'EXPO_PUBLIC_LINK_ORIGIN', 'EXPO_PUBLIC_PRIVY_APP_ID', 'EXPO_PUBLIC_PRIVY_NATIVE_CLIENT_ID', 'EXPO_PUBLIC_WALLET_LINK_AUDIENCE']);
+  const publicKeys = new Set(['EXPO_PUBLIC_API_URL', 'EXPO_PUBLIC_LINK_ORIGIN', 'EXPO_PUBLIC_PRIVY_APP_ID', 'EXPO_PUBLIC_PRIVY_NATIVE_CLIENT_ID', 'EXPO_PUBLIC_WALLET_LINK_AUDIENCE', 'EXPO_PUBLIC_SANDBOX_EXECUTION_MODE']);
   if (Object.keys(clientConfiguration).some((key) => !publicKeys.has(key))) throw new Error('Client env must contain approved public client configuration only.');
   for (const key of publicKeys) if (process.env[key] !== undefined) clientConfiguration[key] = process.env[key];
   Object.assign(clientEnv, clientConfiguration, { NODE_OPTIONS: '--max-old-space-size=1024', EXPO_NO_TELEMETRY: '1', BROWSER: 'none',
     // Use platform defaults: Android emulator 10.0.2.2; web/iOS simulator 127.0.0.1.
     // This loopback profile is not a reachable physical-device HTTPS deployment.
-    EXPO_PUBLIC_API_URL: '' });
+    EXPO_PUBLIC_API_URL: '', EXPO_PUBLIC_SANDBOX_EXECUTION_MODE: String(sandboxMode) });
   launch('expo', process.execPath, [join(root, 'node_modules/expo/bin/cli'), 'start', '--dev-client', '--web', '--host', 'localhost', '--port', String(ports.expo), '--max-workers', '1'],
     clientEnv, join(root, 'apps/client'));
   await waitFor(appUrl, 180000);
   console.log(`Solo client: ${appUrl}\nNode API: http://127.0.0.1:${ports.api}\nRecovery worker: running (read-only; local journal).\nStop: npm run solo:stop`);
-  console.log('Privy/provider configuration is still required. No policy evidence, financial acceptance, deposits or live execution were invented.');
+  console.log(sandboxMode ? 'Sandbox enabled: virtual balances, EIP-712 practice signatures, local fills. Live credentials are never used for sandbox execution.' : 'Live profile selected. Provider integrations and existing live execution controls apply.');
 }
 main().catch((error) => { console.error(error.message); void shutdown(1); });

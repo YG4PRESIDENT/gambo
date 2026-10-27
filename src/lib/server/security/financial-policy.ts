@@ -2,6 +2,9 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from '@gambo/core/validation';
 import { ApiError } from '../api-v1';
+import { COLLATERAL_OFFRAMP, POLYGON_USDCE } from '@gambo/core/collateral-offramp';
+import { moneyAddressSchema } from '@gambo/core/funding';
+import { positiveUnitsSchema } from '@gambo/core/money';
 import type { Actor } from '../trading/bridge';
 import type { AccountAction, PolicyEvidence } from './action-policy';
 import { assertActionPolicy } from './boundaries';
@@ -10,13 +13,16 @@ type JurisdictionEnvironment = Readonly<Record<string,string|undefined>>;
 const ref = z.string().min(1).max(300);
 export const financialAssessmentSchema = z.object({
   ownerId: z.uuid(), action: z.enum(['read','open','close','withdraw']), decision: z.enum(['allow','deny']),
-  purposes: z.array(z.enum(['buy','sell','read_execution','read_money','transfer_collateral_to_owner','redeem_positions'])).min(1).max(6),
+  purposes: z.array(z.enum(['buy','sell','read_execution','read_money','transfer_collateral_to_owner','redeem_positions','unwrap_collateral_to_usdce'])).min(1).max(7),
   route: z.literal('polymarket-global'), country: z.string().regex(/^[A-Z]{2}$/), usState: z.string().regex(/^[A-Z]{2}$/).nullable(),
   providerEvidenceRef: ref, operatorEvidenceRef: ref, deploymentEvidenceRef: ref, sanctionsEvidenceRef: ref,
   checkedAt: z.number().int().nonnegative(), expiresAt: z.number().int().nonnegative(),
   feePolicy: z.object({ sourceRef: ref, rounding: z.literal('aggregate-ceil-collateral'),
     builderRounding: z.literal('floor-bps-of-collateral') }).strict().nullable(),
   sponsorshipApprovalId: ref.nullable(), minimumConfirmations: z.number().int().min(1).max(1024),
+  withdrawalDestination: z.object({ walletId: z.uuid(), depositWallet: moneyAddressSchema,
+    recipient: moneyAddressSchema, amountUnits: positiveUnitsSchema, chainId: z.literal(137),
+    offramp: z.literal(COLLATERAL_OFFRAMP), outputAsset: z.literal(POLYGON_USDCE), acceptanceEvidenceRef: ref }).strict().optional(),
 }).strict();
 export type FinancialAssessment = z.infer<typeof financialAssessmentSchema>;
 export function jurisdictionConfiguration(env: JurisdictionEnvironment = process.env) {

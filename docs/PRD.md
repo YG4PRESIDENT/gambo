@@ -1,6 +1,6 @@
 # Gambo — core product contract
 
-**v0.7 · Option A, guest-first and v1 money-out scope locked by founder; Phase 1 → Phase 2 order unchanged.** Provider capabilities below distinguish documented mechanisms from unverified account access. Implementation tasks: [BUILD-PLAN.md](BUILD-PLAN.md).
+**v0.8 · Consumer dollar/autosave/CTA UI and isolated local Sandbox requested by founder; Option A, guest-first and Phase 1 → Phase 2 order unchanged.** Provider capabilities below distinguish documented mechanisms from unverified account access. Implementation tasks: [BUILD-PLAN.md](BUILD-PLAN.md).
 
 ## 1. The product
 
@@ -23,7 +23,7 @@ Next.js remains the backend/API and legacy read/share UI, not a native wrapper. 
 **Take/picks → clarify if needed → review one slip → fund if needed → confirm/place → track, sell or collect → withdraw.**
 
 - **Create without login:** take entry, real-market interpretation/clarification and a Persistent Slip Drawer with editable picks, mode and cap. Local autosave works before authentication. Public prices are real sourced discovery data, clearly indicative—not an invented executable Combo price. Do not silently change a statistic, threshold, fixture or winning condition to fit available markets.
-- **Save / Lock In boundary:** prompt Privy only when the guest explicitly requests owned Save or Lock In, retaining the exact guest slip. Funding/identity checks happen in that context only when required; no funding modal or KYC wall at take entry. Saving, login and funding are never bet authorization. This is the target UX contract; current client gating/drawer refinements belong to the platform integration step.
+- **Continue / Lock In boundary:** silently autosave the local draft; no manual Save buttons in Create. Prompt identity when the guest explicitly continues toward Lock In, retaining the exact slip. Identity/funding checks are contextual, never a wall at take entry. Login and funding are not bet authorization: show fresh final terms and require explicit Lock In. Use dollar stakes/chips, estimated payout, collapsed fees and secondary sharing.
 - **Review:** exact selections and settlement mode, stake, total trading debit, explicit fees and the actual quoted return including stake. Show fresh terms after interruptions.
 - **Place:** user authorizes the specific bet and bounded amount. Login, verification and funding happen in context. A chat message alone is not spending consent.
 - **My Bets:** actual pending/filled/failed states, position value, available cash-out and settled results. Submission is not a fill; timeout is not proof of failure.
@@ -49,7 +49,7 @@ Funding uses platform-specific supported adapters, preserving the current draft.
 
 Singles/Baskets exit through sales of owned CLOB units; Combos through SELL RFQ quotes. Cash-out depends on actual liquidity, permission, size, price and confirmed execution. Resolution and authorized redemption return actual collateral; AutoRedeemer requires verified contract support and explicit appropriate permissions. Gas sponsorship does not grant signing authority.
 
-**V1 money-out scope:** supported personal crypto withdrawal plus a supported client-hosted off-ramp is sufficient; do not build custom direct-to-bank ACH/card payout on the backend. This scope decision is not evidence of asset/destination/widget support. The existing backend transfer only sends pinned collateral to the verified owner EOA; generic USDC transfer, arbitrary recipient addresses and the hosted off-ramp are not already implemented by that code.
+**V1 money-out scope:** supported personal crypto withdrawal plus a supported client-hosted off-ramp is sufficient; do not build custom direct-to-bank ACH/card payout on the backend. This scope decision is not evidence of asset/destination/widget support. The ordinary wallet-action journal supports owner collateral transfer and now an exact approved-recipient Polygon USDC.e unwrap through the documented CollateralOfframp. The latter has SDK/ABI/signature/SQL tests, not live provider acceptance. It is not native USDC, generic exchange delivery or an already working hosted/bank off-ramp. [Current implementation](implementation/CONSUMER-SANDBOX.md).
 
 Bank/card off-ramp and external-wallet transfer are different routes. Integrate only verified destinations/providers, including required identity checks, asset conversion, fees and status tracking. Do not present an external-wallet transfer as a working bank withdrawal.
 
@@ -83,4 +83,8 @@ Fuel, richer social features, cross-venue comparison and advanced automation rem
 
 **Done means:** an eligible user can understand, fund and authorize a supported bet, receive a truthful execution result, manage the actual position and obtain available proceeds through a supported withdrawal route. Interruptions cannot create duplicate trades, misleading receipts or lost operation state.
 
-Implementation now includes the Expo universal workspace, shared typed financial models, platform wallet/funding adapters, public catalog discovery and a locally tested SDK/EIP-712 signing bridge with immutable PostgreSQL challenge claims. An unsigned custom iOS simulator build compiled and rendered real catalog data; native signing/device acceptance remains incomplete. Trusted executable-quote production, account/Relayer setup, authenticated draft persistence, AI interpretation, funding/withdrawal and actual financial reconciliation are not connected. The starter and legacy read/share screens are not a completed or approved visual design. No public deployment, live order or money movement has been performed.
+Implementation includes the Expo consumer client, shared financial models, platform adapters, actual local PostgreSQL, Node quote/submission/SELL/wallet-action/receipt/recovery code and an isolated complete virtual-money Sandbox. Trusted issuer/account/wallet setup, complete funding/accounting/off-ramp and actual hosted/device/financial acceptance remain unfinished. Historical simulator captures are not current native-binary acceptance. No public deployment, live order or money movement has been performed.
+
+## 7. Developer Sandbox
+
+Founder explicitly requested `SANDBOX_EXECUTION_MODE` in `solo:local` to exercise take/manual picks → reviewed signing/fill → My Bets → cash-out/settlement → funding/withdrawal without vendor setup. This mode must be visibly labeled **Sandbox / virtual dollars**, use separate local accounts/tables/auth/storage and chain-31337 signatures, and never consume live financial credentials or approvals. A practice account may start with $1,000; modeled prices, joint Combo returns, selected win/loss results and virtual receipts are not venue facts. Preserve durable operation identity and lost-ack recovery. Ordinary real-money mode retains all original permission/quote/signature/receipt boundaries; Sandbox does not satisfy Phase 1 financial completion.

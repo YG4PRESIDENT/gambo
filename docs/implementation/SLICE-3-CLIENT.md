@@ -1,5 +1,7 @@
 # Slice 3 — client reviews, durable references and a running local Node stack
 
+> Historical checkpoint `192bd19`. The later [consumer/sandbox checkpoint](CONSUMER-SANDBOX.md) supersedes its UI, migration count, unwrap and dependency-audit status. Details below describe this earlier slice, not current audit results.
+
 **Partial implementation, not completed Solo or financial acceptance.** Continues `e8b6944` and `04c0716` on `feat/solo-recovery`. Architecture remains **Expo → full Node API + durable Node worker → managed Postgres**. The local Postgres/PostgREST profile below is development infrastructure, not a new production architecture or a hosted Supabase project.
 
 ## Connected source

@@ -18,7 +18,7 @@ export async function apiRequest(path: string, options: { token?: string | null;
     ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
   }, ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }) });
   const data = await response.json();
-  if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : 'This operation is not available.');
+  if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error.replace(/\bpUSD\b/g, 'dollars') : 'This operation is not available.');
   return data;
 }
 export class ApiV1Error extends Error {
@@ -45,7 +45,7 @@ export async function apiV1Request<T>(path: string, options: { token?: string | 
   if (result.ok === false) {
     const problem = apiProblemSchema.safeParse(result.error);
     if (!problem.success) throw new ApiV1Error('INVALID_RESPONSE', 'The API returned an invalid problem.', response.status);
-    throw new ApiV1Error(problem.data.code, problem.data.message, response.status);
+    throw new ApiV1Error(problem.data.code, problem.data.message.replace(/\bpUSD\b/g, 'dollars'), response.status);
   }
   if (!response.ok || result.ok !== true || !('data' in result)) throw new ApiV1Error('INVALID_RESPONSE', 'The API did not confirm this request.', response.status);
   return result.data;

@@ -61,7 +61,7 @@ export function OperationRecoveryPanel({ wallet, account, disabled = false }: Pr
         <Text style={{ fontWeight: '600' }}>{statusText[operation.state]}</Text>
         <Text>Last read: {result!.observedAt}</Text>
         {operation.labels.map((label, index) => <Text key={index}>{label}</Text>)}
-        <Text>Reviewed maximum debit: {formatUnits(BigInt(operation.maxDebitUnits))} pUSD. Not an amount inferred as charged.</Text>
+        <Text>Reviewed stake: ${formatUnits(BigInt(operation.maxDebitUnits))}</Text>
         <Text>Confirmed fill receipts recorded: {operation.fills.length}. No balance is credited by this screen.</Text>
         {operation.state === 'awaiting_signature' ? <>
           <Text>Revoke only the unused signing authorization. If submission has already been claimed, revocation fails and the original operation remains blocked.</Text>

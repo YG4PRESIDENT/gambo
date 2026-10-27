@@ -1,211 +1,195 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Link, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { legKey, type Leg } from '@gambo/core/bets';
-import { formatUnits, parseUnits } from '@gambo/core/money';
+import * as Clipboard from 'expo-clipboard';
+import { legKey } from '@gambo/core/bets';
+import { parseUnits } from '@gambo/core/money';
+import type { PhaseOneCompetition } from '@gambo/core/markets';
+import type { SandboxQuote } from '@gambo/core/sandbox';
 import { apiV1Request } from '../../api';
 import { ActionButton } from '../../components/ActionButton';
 import { useGamboWallet } from '../../wallet/useGamboWallet';
 import { useAccountBootstrap } from '../account/useAccountBootstrap';
-import { SharedSlipActions } from '../sharing/SharedSlipActions';
-import { decodeInterpretation, type Interpretation, type InterpretationAnswers } from './interpretation';
+import { MarketBoard } from '../markets/MarketBoard';
+import { LeagueTabs } from '../markets/LeagueTabs';
+import { useMarketCatalog } from '../markets/useMarketCatalog';
+import { decodeInterpretation, type InterpretationAnswers } from './interpretation';
 import { acceptQuote, editSlip, getSlip, hydrateSlip, sealSlip, synchronizeSlip, useSlip, type Selection } from '../../state/slip';
 import { getFinancialReference, useFinancialReference } from '../../state/financial';
+import { useSandbox } from '../../sandbox/SandboxProvider';
+import { consumerMessage, dollars, exactDollars, multiplier, stakeLabel } from '../../presentation/money';
+import { useSlipPreview } from './useSlipPreview';
+import { SharedSlipActions } from '../sharing/SharedSlipActions';
 
-function errorText(error: unknown, fallback: string): string {
-  if (error instanceof Error && 'issues' in error && Array.isArray(error.issues)) {
-    const issue = error.issues[0] as { message?: unknown } | undefined;
-    if (typeof issue?.message === 'string') return issue.message;
-  }
-  return error instanceof Error ? error.message : fallback;
-}
 export default function ComposeScreen() {
-  const router = useRouter();
-  const wallet = useGamboWallet();
-  const account = useAccountBootstrap(wallet);
-  const slip = useSlip();
-  const editor = slip.editor;
-  const financial = useFinancialReference();
-  const ownedSaveIntent = useRef<{ revisionId: string; editor: typeof editor } | null>(null);
-  const [notice, setNotice] = useState('');
-  const [busy, setBusy] = useState(false);
-  const inFlight = useRef(false);
-  const [interpretation, setInterpretation] = useState<Interpretation | null>(null);
-  const [answers, setAnswers] = useState<InterpretationAnswers>({});
-  const [corrections, setCorrections] = useState<Record<string, string>>({});
-  const interpretationEditor = useRef(editor);
-  const locked = !slip.ready || busy || !!slip.pending;
-  const hasSelections = editor.selections.length > 0;
-  const saved = slip.revisions.at(-1);
-  // Clause answers and corrections cannot survive a change to their exact source.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setInterpretation(null); setAnswers({}); setCorrections({}); }, [editor]);
+  const router = useRouter(), wallet = useGamboWallet(), account = useAccountBootstrap(wallet), sandbox = useSandbox();
+  const slip = useSlip(), editor = slip.editor, financial = useFinancialReference();
+  const wide = useWindowDimensions().width >= 900;
+  const [league, setLeague] = useState<PhaseOneCompetition>('nfl');
+  const catalog = useMarketCatalog(league);
+  const { preview, error: previewError } = useSlipPreview(editor);
+  const [notice, setNotice] = useState(''), [busy, setBusy] = useState(false), [feeOpen, setFeeOpen] = useState(false);
+  const [questions, setQuestions] = useState<string[]>([]), [answers] = useState<InterpretationAnswers>({});
+  const [confirmation, setConfirmation] = useState<SandboxQuote | null>(null);
+  const inFlight = useRef(false), loginIntent = useRef<{ editor: typeof editor } | null>(null);
+  const current = useRef({ sandbox, wallet });
+  useEffect(() => { current.current = { sandbox, wallet }; });
+  const authenticated = sandbox.enabled ? sandbox.authenticated : wallet.authenticated;
+  const selected = editor.selections.length;
+  const locked = !slip.ready || busy || (!sandbox.enabled && !!slip.pending);
+  let validStake = false;
+  try { validStake = parseUnits(editor.stake) > 0n; } catch { /* incomplete custom input */ }
+  const validMode = editor.mode === 'single' ? selected === 1 : editor.mode === 'combo' && selected >= 2 && selected <= 10;
   function change(patch: Parameters<typeof editSlip>[0]) {
-    setNotice('');
-    void editSlip(patch).catch((error: unknown) => setNotice(errorText(error, 'This slip was not saved.')));
+    setNotice(''); setQuestions([]);
+    void editSlip(patch).catch(() => setNotice('Couldn’t save your changes. Try again.'));
   }
-  async function save() {
-    try { const draft = await sealSlip(); setNotice(`Saved revision ${draft.revision}. No quote or bet has been created.`); }
-    catch (error) { setNotice(errorText(error, 'Check your exact selections and positive amount.')); }
-  }
-  async function saveOwned() {
+  async function execute(quote: SandboxQuote) {
     if (inFlight.current) return;
     inFlight.current = true; setBusy(true); setNotice('');
-    const key = account.key, originalEditor = getSlip().editor;
     try {
-      const draft = await sealSlip();
-      if (!wallet.authenticated) {
-        ownedSaveIntent.current = { revisionId: draft.id, editor: getSlip().editor };
-        await wallet.login();
-        setNotice('Your exact slip is retained. Sign-in only saves ownership; it cannot authorize a bet.');
-        return;
-      }
-      if (account.state !== 'ready') throw new Error('Finish account verification; your exact slip remains saved on this device.');
-      const guard = () => account.current.current === key && getSlip().editor === originalEditor;
-      const token = await wallet.getAccessToken();
-      if (!token || !guard()) throw new Error('Account or slip changed. Nothing was replaced.');
-      await synchronizeSlip(token, guard);
-      if (guard()) setNotice(`Saved revision ${draft.revision} to your account. No quote or bet was created.`);
-    } catch (error) { ownedSaveIntent.current = null; setNotice(errorText(error, 'Owned save is unavailable. Your local slip is retained.')); }
+      await sandbox.execute(quote); setConfirmation(null); router.push('/bets');
+    } catch (error) { setNotice(consumerMessage(error)); }
     finally { inFlight.current = false; setBusy(false); }
+  }
+  async function requestQuote(executeMatching: boolean) {
+    if (!getSlip().editor.text.trim()) await editSlip({ text: 'Manual selections (no written take).' });
+    const original = getSlip().editor;
+    const guard = () => getSlip().editor === original;
+    const draft = await sealSlip();
+    if (sandbox.enabled) {
+      const result = await current.current.sandbox.quote({ kind: 'buy', draftRevisionId: draft.id, input: draft.input,
+        source: current.current.sandbox.source, previewFingerprint: preview?.fingerprint });
+      if (!guard()) throw new Error('Your picks changed. Review the updated slip.');
+      if (executeMatching && result.matchesPreview) {
+        await current.current.sandbox.execute(result.quote); router.push('/bets');
+      } else setConfirmation(result.quote);
+      return;
+    }
+    const key = account.key, token = await current.current.wallet.getAccessToken();
+    if (!token || account.state !== 'ready') throw new Error('Finish signing in, then continue.');
+    const ownedGuard = () => guard() && account.current.current === key;
+    await synchronizeSlip(token, ownedGuard);
+    const result = await apiV1Request<{ quote: unknown }>('/api/v1/quotes', { token, body: { draftId: draft.draftId, draftRevisionId: draft.id } });
+    if (!ownedGuard()) throw new Error('Your slip changed. Review the latest picks.');
+    const fresh = acceptQuote(result.quote, draft);
+    router.push({ pathname: '/review/[quoteId]', params: { quoteId: fresh.id } });
+  }
+  async function primary() {
+    if (inFlight.current || !selected) return;
+    if (!authenticated) {
+      loginIntent.current = { editor: getSlip().editor };
+      if (sandbox.enabled) sandbox.openLogin();
+      else { try { await wallet.login(); } catch { loginIntent.current = null; setNotice('Sign-in is not connected yet. Your picks are saved.'); } }
+      return;
+    }
+    inFlight.current = true; setBusy(true); setNotice('');
+    try { await requestQuote(true); }
+    catch (error) {
+      if (error instanceof Error && error.message.includes('already in My Bets')) router.push('/bets');
+      else setNotice(consumerMessage(error));
+    } finally { inFlight.current = false; setBusy(false); }
   }
   useEffect(() => {
-    if (!wallet.authenticated || account.state !== 'ready' || !ownedSaveIntent.current) return;
-    const intent = ownedSaveIntent.current; ownedSaveIntent.current = null;
-    const key = account.key;
-    const guard = () => account.current.current === key && getSlip().editor === intent.editor && getSlip().revisions.at(-1)?.id === intent.revisionId;
-    if (!guard()) { setNotice('The slip changed during sign-in. Review it before saving to your account.'); return; }
+    if (!authenticated || !loginIntent.current || (!sandbox.enabled && account.state !== 'ready')) return;
+    const intent = loginIntent.current; loginIntent.current = null;
+    if (getSlip().editor !== intent.editor) { setNotice('Your picks changed. Review your slip.'); return; }
     inFlight.current = true; setBusy(true);
-    void (async () => {
-      try {
-        const token = await wallet.getAccessToken();
-        if (!token || !guard()) throw new Error('Account or exact slip changed during sign-in.');
-        await synchronizeSlip(token, guard);
-        if (guard()) setNotice('Your exact revision is saved to your account. Request fresh terms separately; nothing was purchased.');
-      } catch (error) { if (account.current.current === key) setNotice(errorText(error, 'Your local slip remains saved; owned sync is unavailable.')); }
-      finally { inFlight.current = false; setBusy(false); }
-    })();
-    // The explicit, in-memory Save intent is nonfinancial and cannot survive restart.
+    // Signing in opens a fresh final confirmation, never signs or purchases by itself.
+    void requestQuote(false).catch((error) => setNotice(consumerMessage(error))).finally(() => { inFlight.current = false; setBusy(false); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wallet.authenticated, account.state, account.key]);
-  async function quote() {
-    if (inFlight.current || slip.pending || !getFinancialReference().ready || getFinancialReference().marker) return;
-    inFlight.current = true; setBusy(true); setNotice('');
-    const key = account.key, originalEditor = getSlip().editor, epoch = getSlip().contextEpoch;
-    const guard = () => account.current.current === key && getSlip().editor === originalEditor && getSlip().contextEpoch === epoch;
-    try {
-      const draft = await sealSlip();
-      if (!wallet.authenticated) {
-        ownedSaveIntent.current = { revisionId: draft.id, editor: getSlip().editor };
-        await wallet.login();
-        setNotice('Your exact slip is retained. After sign-in, request fresh terms; login cannot place a bet.');
-        return;
-      }
-      if (account.state !== 'ready') throw new Error('Verify your account first; your slip remains saved.');
-      const token = await wallet.getAccessToken();
-      if (!token || !guard()) throw new Error('Account changed. Sign in and request fresh terms.');
-      await synchronizeSlip(token, guard);
-      if (!guard()) throw new Error('Slip changed. Request a new quote.');
-      const result = await apiV1Request<{ quote: unknown }>('/api/v1/quotes', { token, body: { draftId: draft.draftId, draftRevisionId: draft.id } });
-      if (!guard()) throw new Error('Account or slip changed. This quote was discarded.');
-      const fresh = acceptQuote(result.quote, draft);
-      router.push({ pathname: '/review/[quoteId]', params: { quoteId: fresh.id } });
-    } catch (error) { ownedSaveIntent.current = null; setNotice(`${errorText(error, 'Quote unavailable.')} No mode was changed and no bet was placed.`); }
-    finally { inFlight.current = false; setBusy(false); }
-  }
-  async function interpret() {
+  }, [authenticated, account.state]);
+  async function build() {
     if (inFlight.current) return;
-    inFlight.current = true; setBusy(true); setNotice('');
-    const original = getSlip().editor, key = account.key;
-    interpretationEditor.current = original;
+    inFlight.current = true; setBusy(true); setNotice(''); setQuestions([]);
+    const original = getSlip().editor;
     try {
-      const token = wallet.authenticated ? await wallet.getAccessToken() : null;
-      const contextAnswers: InterpretationAnswers = { ...answers, budgetUnits: parseUnits(original.stake).toString(), mode: original.mode,
-        ...(original.mode === 'basket' && !answers.weightsBps && original.selections.length >= 2 ? { weightsBps: original.selections.map((selection) => Number(selection.weight)) } : {}) };
-      const result = await apiV1Request<unknown>('/api/v1/interpret', { token, body: { text: original.text, answers: contextAnswers } });
-      if (getSlip().editor !== original || account.current.current !== key) throw new Error('Take or account changed; interpretation was discarded.');
-      setInterpretation(decodeInterpretation(result));
-    } catch (error) { setNotice(errorText(error, 'Choose exact markets manually while interpretation is unavailable.')); }
+      if (sandbox.enabled) {
+        const result = await apiV1Request<{ selections: Selection[]; questions: string[]; mentionedAmount: string | null }>('/api/v1/sandbox/interpret', { body: { text: original.text, source: sandbox.source } });
+        if (getSlip().editor !== original) return;
+        if (result.questions.length) { setQuestions(result.questions); return; }
+        if (!result.selections.length) { setQuestions(['Choose the team and game you want to back.']); return; }
+        await editSlip({ selections: result.selections, ...(result.mentionedAmount ? { stake: result.mentionedAmount } : {}) });
+        if (result.selections.length > 1 && original.mode === 'single') setNotice('Picks matched. Choose Combo to combine them.');
+      } else {
+        const result = decodeInterpretation(await apiV1Request('/api/v1/interpret', { body: { text: original.text, answers: { ...answers, budgetUnits: parseUnits(original.stake).toString(), mode: original.mode } } }));
+        if (getSlip().editor !== original) return;
+        if (result.status === 'resolved' && result.proposal) {
+          const selections = result.proposal.legs.map((leg) => {
+            const candidate = result.clauses.flatMap((clause) => clause.candidates).find((candidate) => candidate.leg && legKey(candidate.leg) === legKey(leg));
+            return { leg, label: candidate?.exactTerms.split(' | ').slice(0, 3).join(' · ') ?? `Market ${leg.marketId}`, weight: '0' };
+          });
+          await editSlip({ selections });
+        } else setQuestions(['Pick the exact outcome below to finish this take.']);
+      }
+    } catch { setNotice('Couldn’t match that take. Pick a market below.'); }
     finally { inFlight.current = false; setBusy(false); }
   }
-  function applyInterpretation() {
-    if (interpretation?.status !== 'resolved' || !interpretation.proposal || interpretationEditor.current !== getSlip().editor) return;
-    const proposal = interpretation.proposal;
-    const selections: Selection[] = proposal.legs.map((leg: Leg, index: number) => {
-      const candidate = interpretation.clauses.flatMap((clause) => clause.candidates).find((candidate) => candidate.leg && legKey(candidate.leg) === legKey(leg));
-      return { leg, label: candidate?.exactTerms ?? `Event ${leg.eventId} · Market ${leg.marketId} · Outcome ${leg.outcomeIndex}`, weight: proposal.mode === 'basket' ? String(proposal.weightsBps[index]) : '0' };
-    });
-    change({ selections }); // Suggestions do not alter financial mode, amount or Basket consent.
-  }
+  const price = !sandbox.enabled && selected === 1 ? catalog.markets.find((market) => market.id === editor.selections[0]!.leg.marketId)?.outcomes.find((outcome) => outcome.index === editor.selections[0]!.leg.outcomeIndex)?.referencePrice : null;
+  const liveEstimate = validStake && price && Number(price) > 0 ? Number(editor.stake) / Number(price) : null;
+  const cta = !selected ? 'Select a Market Above to Build Slip' : `${authenticated ? 'Lock In Supertake' : 'Continue to Lock In'} (${stakeLabel(editor.stake)})`;
   return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
-    <View style={styles.top}><Text style={styles.brand}>GAMBO</Text><Link href="/slips" style={styles.link}>Saved slips / start blank</Link></View>
-    <Text accessibilityRole="header" style={styles.title}>Back your take.</Text>
-    <Text style={styles.subtitle}>Your opinion first. Exact terms before any money moves.</Text>
-    {!slip.ready ? <View style={styles.warning}><Text accessibilityRole="alert">{slip.error || 'Restoring your saved slip…'}</Text>{slip.error ? <ActionButton title="Retry restore (do not overwrite)" onPress={() => void hydrateSlip()} /> : <ActivityIndicator />}</View> : null}
-    <View style={styles.card}>
-      <Text style={styles.kicker}>01 / YOUR TAKE</Text>
-      <TextInput style={styles.take} accessibilityLabel="Your sports take" placeholder="What do you think happens?" multiline maxLength={4000} editable={!locked} value={editor.text} onChangeText={(text) => change({ text })} />
-      <ActionButton title={busy ? 'Checking exact terms…' : 'Find exact markets'} disabled={locked || !editor.text.trim()} onPress={() => void interpret()} />
-      <Link href="/markets" style={styles.centerLink}>Or choose market outcomes yourself</Link>
+    <View style={styles.hero}><View style={styles.row}><Text style={styles.eyebrow}>YOUR OPINION. YOUR EDGE.</Text><Link href="/slips" style={styles.link}>Your slips ↗</Link></View>
+      <Text accessibilityRole="header" style={styles.title}>Back your take.</Text><Text style={styles.subtitle}>Drop your sports take. AI builds the slip.</Text></View>
+    <SharedSlipActions wallet={wallet} account={account} incomingOnly />
+    <View style={[styles.columns, !wide && { flexDirection: 'column' }]}>
+      <View style={{ flex: 1, gap: 22 }}>
+        <View style={styles.card}><Text style={styles.kicker}>01 / YOUR TAKE</Text>
+          <TextInput style={styles.take} accessibilityLabel="Your sports take" placeholder="Broncos win. Lakers too. What’s your take?" multiline maxLength={4000} editable={!locked} value={editor.text} onChangeText={(text) => change({ text })} />
+          <ActionButton title={busy ? 'Building your slip…' : 'Find exact markets'} disabled={locked || !editor.text.trim()} onPress={() => void build()} />
+          <Link href="/markets" style={styles.centerLink}>Or choose market outcomes yourself</Link>
+        </View>
+        {questions.length ? <View style={styles.note}>{questions.map((question) => <Text key={question}>{question}</Text>)}</View> : null}
+        <View style={{ gap: 14 }}><View style={styles.row}><Text style={styles.section}>Pick your side</Text><Link href="/markets" style={styles.link}>View all ↗</Link></View>
+          <LeagueTabs league={league} onChange={setLeague} />
+          {catalog.loading ? <ActivityIndicator accessibilityLabel="Loading markets" color="#087f50" /> : null}
+          {catalog.error ? <Text accessibilityRole="alert">{catalog.error}</Text> : null}
+          <MarketBoard markets={catalog.markets.slice(0, 4)} events={catalog.events} onNotice={setNotice} />
+        </View>
+      </View>
+      <View style={[styles.slip, wide ? { width: 365 } : { width: '100%' }]}>
+        <View style={styles.row}><Text style={styles.kicker}>02 / YOUR SLIP</Text><Text style={styles.badge}>{selected} {selected === 1 ? 'pick' : 'picks'}</Text></View>
+        <View style={styles.modes}>{(['single', 'combo'] as const).map((mode) => <Pressable key={mode} accessibilityRole="button" accessibilityLabel={mode === 'single' ? 'Single' : 'Combo'} accessibilityState={{ selected: editor.mode === mode }} disabled={locked} onPress={() => change({ mode })} style={[styles.mode, editor.mode === mode && styles.activeMode]}><Text style={[styles.modeText, editor.mode === mode && { color: '#fff' }]}>{mode === 'single' ? 'Single' : 'Combo'}</Text></Pressable>)}</View>
+        {selected ? <View style={{ gap: 12 }}>{editor.selections.map((selection, index) => <View key={legKey(selection.leg)} style={styles.selection}><View style={styles.selectionDot}><Text style={{ color: '#148354', fontWeight: '800' }}>{index + 1}</Text></View><Text style={styles.pickLabel}>{selection.label}</Text><Pressable accessibilityRole="button" accessibilityLabel={`Remove selection ${index + 1}`} onPress={() => change({ selections: editor.selections.filter((_, i) => i !== index) })}><Text style={styles.remove}>×</Text></Pressable></View>)}</View> : <View style={styles.empty}><Text style={{ fontSize: 28 }}>↗</Text><Text style={styles.emptyText}>A good take starts with a pick.</Text></View>}
+        {editor.mode === 'combo' ? <Text style={styles.small}>All picks must win.</Text> : null}
+        <Text style={styles.amountLabel}>Stake ($)</Text><View style={styles.presets}>{[10, 25, 50, 100].map((amount) => <Pressable key={amount} accessibilityRole="button" accessibilityLabel={`$${amount}`} accessibilityState={{ selected: editor.stake === String(amount) }} disabled={locked} style={[styles.chip, editor.stake === String(amount) && styles.activeChip]} onPress={() => change({ stake: String(amount) })}><Text style={{ fontWeight: '700', color: '#173c2e' }}>${amount}</Text></Pressable>)}</View>
+        <View style={styles.amountWrap}><Text style={styles.dollarSign}>$</Text><TextInput style={styles.amount} accessibilityLabel="Stake ($)" keyboardType="decimal-pad" maxLength={40} editable={!locked} value={editor.stake} onChangeText={(stake) => change({ stake })} /></View>
+        {selected ? <View style={styles.estimate}><View><Text style={styles.small}>{sandbox.enabled ? 'Multiplier' : 'Implied odds'}</Text><Text style={styles.odds}>{preview ? multiplier(preview.oddsPpm) : liveEstimate ? `${(1 / Number(price)).toFixed(2)}×` : '—'}</Text></View><View style={{ alignItems: 'flex-end' }}><Text style={styles.small}>Estimated Payout</Text><Text accessibilityLabel="Estimated payout" style={styles.payout}>{preview ? dollars(preview.payoutUnits) : liveEstimate ? `$${liveEstimate.toFixed(2)}` : '—'}</Text></View></View> : null}
+        <Pressable accessibilityRole="button" aria-expanded={feeOpen} accessibilityState={{ expanded: feeOpen }} onPress={() => setFeeOpen(!feeOpen)} style={styles.feeRow}><Text style={styles.small}>Implied Spread & Builder Fee</Text><Text style={styles.small}>{feeOpen ? '−' : '+'}</Text></Pressable>
+        {feeOpen ? <Text style={styles.small}>{preview ? `Spread ${dollars(preview.spreadUnits)} · Builder ${dollars(preview.builderFeeUnits)}${preview.pricingSource === 'sandbox-joint-model' ? ' · Sandbox joint model' : ' · Sandbox quote'}` : 'Final pricing and fees are shown at confirmation.'}</Text> : null}
+        {selected && !validMode ? <Text style={styles.small}>Choose {selected > 1 ? 'Combo for multiple picks.' : 'Single for one pick.'}</Text> : null}
+        {selected && previewError && sandbox.enabled && validMode ? <Text style={styles.small}>{consumerMessage(new Error(previewError))}</Text> : null}
+        <View style={styles.actions}><View style={{ flex: 1 }}><ActionButton title={busy ? 'Locking in…' : cta} disabled={locked || !selected || !validStake || !validMode || (sandbox.enabled ? !sandbox.ready || !!sandbox.pending || (!!authenticated && !preview) : !financial.ready || !!financial.marker)} onPress={() => void primary()} /></View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Share selections" disabled={!selected} style={styles.share} onPress={() => { void Clipboard.setStringAsync(editor.selections.map((selection) => selection.label).join('\n')).then(() => setNotice('Selections copied.')); }}><Text style={{ fontSize: 23, color: '#173c2e' }}>↗</Text></Pressable>
+        </View>
+        {sandbox.pending || (!sandbox.enabled && (slip.pending || getFinancialReference().marker)) ? <Link href="/account" style={styles.link}>Check pending order →</Link> : null}
+      </View>
     </View>
-    {interpretation ? <View style={styles.card}>
-      <Text style={styles.heading}>{interpretation.status === 'resolved' ? 'Review the suggested selections' : 'Let’s make that precise'}</Text>
-      <Text accessibilityRole="alert">{interpretation.message}</Text><Text style={styles.muted}>{interpretation.coverage}</Text>
-      {interpretation.questions.map((question, index) => <Text key={index}>{question}</Text>)}
-      {interpretation.clauses.map((clause) => <View key={clause.id} style={styles.selection}>
-        <Text>{clause.details}</Text>
-        <TextInput style={styles.input} accessibilityLabel={`Exact correction for ${clause.sourceText}`} multiline editable={!locked} value={corrections[clause.id] ?? clause.sourceText} onChangeText={(text) => setCorrections({ ...corrections, [clause.id]: text })} />
-        <ActionButton title="Use this explicit clause correction" secondary disabled={locked} onPress={() => setAnswers({ ...answers, corrections: [...(answers.corrections ?? []).filter((value) => value.clauseId !== clause.id), { clauseId: clause.id, sourceText: clause.originalText, text: corrections[clause.id] ?? clause.sourceText }], selections: (answers.selections ?? []).filter((value) => value.clauseId !== clause.id) })} />
-        {clause.candidates.map((candidate) => <View key={candidate.id} style={styles.selection}><Text selectable>{candidate.exactTerms}</Text><Text style={styles.muted}>{candidate.details}</Text>
-          <ActionButton title={(answers.selections ?? []).some((selection) => selection.candidateId === candidate.id && selection.clauseId === clause.id) ? 'Exact candidate terms accepted' : candidate.selectable ? 'Accept these exact terms as my manual selection' : 'Unavailable — missing canonical terms / rules'} secondary disabled={locked || !candidate.selectable} onPress={() => setAnswers({ ...answers, selections: [...(answers.selections ?? []).filter((value) => value.clauseId !== clause.id), { clauseId: clause.id, sourceText: clause.sourceText, candidateId: candidate.id, acceptExactTerms: true }] })} />
-        </View>)}
-      </View>)}
-      {editor.mode === 'basket' && interpretation.clauses.length >= 2 ? <><Text>Proposal weights: positive basis points totaling 10000.</Text>{interpretation.clauses.map((clause, index) => <TextInput key={clause.id} style={styles.input} accessibilityLabel={`Proposal weight for ${clause.sourceText}`} keyboardType="number-pad" maxLength={5} editable={!locked} value={String(answers.weightsBps?.[index] ?? 0)} onChangeText={(weight) => { if (/^\d{0,5}$/.test(weight)) { const weightsBps = interpretation.clauses.map((_, i) => answers.weightsBps?.[i] ?? 0); weightsBps[index] = Number(weight); setAnswers({ ...answers, weightsBps }); } }} />)}</> : null}
-      <ActionButton title="Send reviewed choices / clarification" disabled={locked} onPress={() => void interpret()} />
-      {interpretation.status === 'resolved' && interpretation.proposal ? <><Text>Suggestions only—not a quote. Your mode and amount stay unchanged.</Text><ActionButton title="Apply suggested selections only" secondary disabled={locked} onPress={applyInterpretation} /></> : null}
-    </View> : null}
-    <View style={styles.card}>
-      <View style={styles.top}><Text style={styles.kicker}>02 / YOUR SLIP</Text><Text style={styles.pill}>{editor.selections.length} {editor.selections.length === 1 ? 'selection' : 'selections'}</Text></View>
-      <View style={styles.row}>{(['single', 'combo', 'basket'] as const).map((mode) => <Pressable key={mode} accessibilityRole="button" accessibilityState={{ selected: editor.mode === mode, disabled: locked }} disabled={locked} style={[styles.mode, editor.mode === mode && styles.modeSelected]} onPress={() => change({ mode })}><Text style={[styles.modeText, editor.mode === mode && styles.modeTextSelected]}>{mode === 'single' ? 'Single' : mode === 'combo' ? 'Combo' : 'Basket'}</Text></Pressable>)}</View>
-      <Text style={styles.muted}>{editor.mode === 'single' ? 'One exact contract.' : editor.mode === 'combo' ? '2–10 compatible legs. All must win under the venue rules. Never automatically changed to a Basket.' : '2–10 independent positions. Each settles separately; partial execution is possible.'}</Text>
-      {editor.selections.map((selection, index) => <View key={legKey(selection.leg)} style={styles.selection}>
-        <Text selectable style={styles.selectionLabel}>{selection.label}</Text>
-        <Pressable accessibilityRole="button" disabled={locked} onPress={() => change({ selections: editor.selections.filter((_, i) => i !== index) })}><Text style={styles.link}>Remove selection</Text></Pressable>
-        {editor.mode === 'basket' ? <TextInput style={styles.input} accessibilityLabel={`Weight in basis points for selection ${index + 1}`} keyboardType="number-pad" maxLength={5} editable={!locked} value={selection.weight} onChangeText={(weight) => { if (/^\d*$/.test(weight)) change({ selections: editor.selections.map((value, i) => i === index ? { ...value, weight } : value) }); }} /> : null}
-      </View>)}
-      {!hasSelections ? <Text style={styles.empty}>No selections yet. Find exact terms above or browse the actual markets.</Text> : null}
-      <Link href="/markets" style={styles.link}>{hasSelections ? 'Add or change selections' : 'Browse NFL, CFB and NBA markets'}</Link>
-      {editor.mode === 'basket' ? <><Text>Weights total 10000 basis points. Fees stay inside each allocation.</Text><ActionButton title="Set equal weights (requires fresh consent)" secondary disabled={locked || editor.selections.length < 2} onPress={() => { const count = editor.selections.length, base = Math.floor(10000 / count); change({ selections: editor.selections.map((value, i) => ({ ...value, weight: String(base + (i < 10000 % count ? 1 : 0)) })) }); }} /><ActionButton title={editor.basketConsent ? 'Independent settlement and weights reviewed' : 'I reviewed these weights and independent settlement'} secondary disabled={locked} onPress={() => change({ basketConsent: !editor.basketConsent })} /></> : null}
-      <Text style={styles.amountLabel}>Maximum amount · pUSD</Text>
-      <TextInput style={styles.amount} accessibilityLabel="Maximum all-in trading amount" keyboardType="decimal-pad" maxLength={40} editable={!locked} value={editor.stake} onChangeText={(stake) => change({ stake })} />
-      <Text style={styles.muted}>Your all-in cap, including disclosed trading fees. No funds move when you save.</Text>
-      <ActionButton title="Save slip" secondary disabled={locked || !hasSelections || !editor.text.trim()} onPress={() => void save()} />
-      <ActionButton title="Save to my account" secondary disabled={locked || !hasSelections || !editor.text.trim()} onPress={() => void saveOwned()} />
-      <ActionButton title={wallet.authenticated ? 'Get a fresh quote' : 'Save slip & continue to sign in'} disabled={locked || !hasSelections || !editor.text.trim() || !financial.ready || !!financial.marker || (wallet.authenticated && account.state !== 'ready')} onPress={() => void quote()} />
-    </View>
-    {financial.marker ? <View style={styles.warning}><Text accessibilityRole="alert">Reconcile the original wallet action before another purchase. Editing and saving your take still moves no money.</Text><Link href="/money">Check original money-out operation</Link></View> : null}
-    {slip.pending ? <View style={styles.warning}><Text accessibilityRole="alert">Your previous submission needs reconciliation. Do not buy another copy.</Text><Link href="/account" style={styles.link}>Check the original operation</Link></View> : null}
-    {wallet.authenticated && account.state !== 'ready' ? <View style={styles.warning}><Text accessibilityRole="alert">{account.message || 'Verifying account…'}</Text><ActionButton title="Retry account verification" disabled={account.state === 'loading'} onPress={account.retry} /></View> : null}
+    {!slip.ready ? <Text accessibilityRole="alert">{slip.error ? 'Couldn’t restore your draft.' : 'Loading your slip…'}</Text> : null}
+    {slip.error ? <ActionButton title="Restore draft" secondary onPress={() => void hydrateSlip()} /> : null}
     {notice ? <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text> : null}
-    {slip.ready ? <Text style={styles.muted}>{slip.saving ? 'Saving on this device…' : slip.error ? `Not saved: ${slip.error}` : saved ? `Saved revision ${saved.revision} · ${formatUnits(BigInt(saved.input.budgetUnits))} pUSD cap. New edits need a new review.` : 'Saved on this device. Restoring never places a bet.'}</Text> : null}
-    {slip.ready && slip.error ? <ActionButton title="Retry saving this slip" secondary onPress={() => change({})} /> : null}
-    <SharedSlipActions wallet={wallet} account={account} />
-  </ScrollView></SafeAreaView>;
+  </ScrollView>
+  <Modal visible={!!confirmation} transparent animationType="none" onRequestClose={() => { if (!busy) setConfirmation(null); }}><View style={styles.overlay}><View style={styles.sheet}>
+    <Text style={styles.section}>Ready to back it?</Text>{confirmation?.preview?.legs.map((leg) => <Text key={legKey(leg)} style={styles.pickLabel}>{leg.label}</Text>)}
+    {confirmation?.preview ? <><View style={styles.row}><Text>Stake</Text><Text style={styles.bold}>{exactDollars(confirmation.amountUnits)}</Text></View><View style={styles.row}><Text>Multiplier</Text><Text style={styles.bold}>{multiplier(confirmation.preview.oddsPpm)}</Text></View><View style={styles.row}><Text>Estimated payout</Text><Text style={styles.payout}>{dollars(confirmation.resultUnits)}</Text></View><Text style={styles.small}>Builder {dollars(confirmation.preview.builderFeeUnits)} · Spread {dollars(confirmation.preview.spreadUnits)} · Sandbox</Text></> : null}
+    <ActionButton title={busy ? 'Locking in…' : `Lock In Supertake (${confirmation ? exactDollars(confirmation.amountUnits) : ''})`} disabled={busy} onPress={() => confirmation && void execute(confirmation)} />
+    <ActionButton title="Keep editing" secondary disabled={busy} onPress={() => setConfirmation(null)} />
+    {notice ? <Text accessibilityRole="alert">{notice}</Text> : null}
+  </View></View></Modal></SafeAreaView>;
 }
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#f3f5ef' }, screen: { padding: 20, paddingBottom: 32, gap: 16 },
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  brand: { fontSize: 18, fontWeight: '900', letterSpacing: 3, color: '#163c2e' }, title: { fontSize: 34, fontWeight: '800', color: '#10291f', letterSpacing: -1 },
-  subtitle: { fontSize: 15, lineHeight: 22, color: '#53604f' }, card: { padding: 18, backgroundColor: '#fff', borderRadius: 18, gap: 14, borderWidth: 1, borderColor: '#e2e8de' },
-  kicker: { fontSize: 11, letterSpacing: 1.5, fontWeight: '800', color: '#53604f' }, heading: { fontSize: 20, fontWeight: '700', color: '#163c2e' },
-  take: { minHeight: 100, color: '#10291f', fontSize: 18, lineHeight: 25, textAlignVertical: 'top' },
-  input: { borderWidth: 1, borderColor: '#ccd7c8', borderRadius: 10, padding: 12, color: '#10291f', backgroundColor: '#fff' },
-  link: { color: '#235f46', fontSize: 13, fontWeight: '600', paddingVertical: 7 }, centerLink: { color: '#235f46', fontSize: 13, textAlign: 'center', paddingVertical: 5 },
-  row: { flexDirection: 'row', gap: 8 }, mode: { flex: 1, borderWidth: 1, borderColor: '#dce4d8', paddingVertical: 11, borderRadius: 10, alignItems: 'center' },
-  modeSelected: { backgroundColor: '#163c2e', borderColor: '#163c2e' }, modeText: { color: '#53604f', fontSize: 14, fontWeight: '600' }, modeTextSelected: { color: '#fff' },
-  muted: { color: '#657160', fontSize: 12, lineHeight: 18 }, pill: { backgroundColor: '#edf3e4', color: '#235f46', fontSize: 11, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20 },
-  selection: { gap: 10, paddingVertical: 12, borderTopWidth: 1, borderColor: '#e6ece2' }, selectionLabel: { color: '#163c2e', fontSize: 16, fontWeight: '600', lineHeight: 22 },
-  empty: { fontSize: 14, lineHeight: 21, color: '#657160' }, amountLabel: { color: '#163c2e', fontWeight: '600', fontSize: 14 }, amount: { backgroundColor: '#f3f6ef', color: '#10291f', fontSize: 24, fontWeight: '600', borderRadius: 10, padding: 13 },
-  warning: { padding: 16, gap: 10, borderRadius: 12, backgroundColor: '#fff0d2' }, notice: { color: '#163c2e', lineHeight: 22, padding: 12 },
+  safe: { flex: 1, backgroundColor: '#f4f7f2' }, screen: { padding: 22, paddingBottom: 34, gap: 24, maxWidth: 1160, width: '100%', alignSelf: 'center' },
+  hero: { gap: 9 }, eyebrow: { fontSize: 10, letterSpacing: 2, color: '#718571', fontWeight: '800' }, title: { fontSize: 40, fontWeight: '900', letterSpacing: -1.5, color: '#14382a' }, subtitle: { fontSize: 16, color: '#718072' },
+  columns: { flexDirection: 'row', gap: 24, alignItems: 'flex-start' }, card: { backgroundColor: '#fff', borderRadius: 22, padding: 22, gap: 16, borderWidth: 1, borderColor: '#e5ebe3' },
+  kicker: { fontSize: 11, fontWeight: '800', letterSpacing: 1.7, color: '#82907f' }, take: { minHeight: 96, fontSize: 21, lineHeight: 29, color: '#183e2b', textAlignVertical: 'top' }, centerLink: { color: '#557862', fontSize: 12, textAlign: 'center', padding: 3 },
+  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 }, section: { fontSize: 23, fontWeight: '800', color: '#173c2e', letterSpacing: -0.6 }, link: { color: '#087f50', fontSize: 12, fontWeight: '700', paddingVertical: 7 },
+  slip: { gap: 16, backgroundColor: '#fff', borderWidth: 1, borderColor: '#dae6d7', padding: 20, borderRadius: 22 }, badge: { color: '#148354', backgroundColor: '#edf7e8', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20, fontSize: 11, fontWeight: '700' },
+  modes: { flexDirection: 'row', padding: 4, backgroundColor: '#f2f5ef', borderRadius: 12, gap: 4 }, mode: { flex: 1, alignItems: 'center', padding: 10, borderRadius: 9 }, activeMode: { backgroundColor: '#173c2e' }, modeText: { color: '#81907e', fontSize: 13, fontWeight: '700' },
+  empty: { alignItems: 'center', paddingVertical: 18, gap: 10 }, emptyText: { color: '#95a190', fontSize: 13 }, selection: { flexDirection: 'row', alignItems: 'center', gap: 10 }, selectionDot: { width: 26, height: 26, borderRadius: 9, backgroundColor: '#edf7e8', alignItems: 'center', justifyContent: 'center' }, pickLabel: { flex: 1, color: '#244333', fontSize: 14, fontWeight: '600', lineHeight: 21 }, remove: { fontSize: 24, color: '#8a9889', padding: 6 },
+  amountLabel: { fontSize: 13, fontWeight: '700', color: '#455b48' }, presets: { flexDirection: 'row', gap: 7 }, chip: { flex: 1, alignItems: 'center', paddingVertical: 11, borderRadius: 10, backgroundColor: '#f5f7f2', borderWidth: 1, borderColor: '#e4eade' }, activeChip: { backgroundColor: '#e6f6e2', borderColor: '#63b779' },
+  amountWrap: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, backgroundColor: '#f3f6ee', borderRadius: 13 }, dollarSign: { fontSize: 24, color: '#789174', fontWeight: '600' }, amount: { flex: 1, padding: 13, fontSize: 26, color: '#173c2e', fontWeight: '800' },
+  estimate: { flexDirection: 'row', justifyContent: 'space-between', backgroundColor: '#f0f9e9', borderRadius: 14, padding: 15 }, small: { fontSize: 11, lineHeight: 17, color: '#84907e' }, odds: { fontSize: 25, fontWeight: '800', color: '#173c2e', marginTop: 5 }, payout: { fontSize: 27, fontWeight: '900', color: '#11814c', marginTop: 4 },
+  feeRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6 }, actions: { flexDirection: 'row', gap: 9 }, share: { width: 48, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#dce6d8', borderRadius: 12 },
+  notice: { color: '#455b48', padding: 10, fontSize: 13 }, note: { gap: 8, padding: 16, backgroundColor: '#edf4e9', borderRadius: 14 }, overlay: { flex: 1, backgroundColor: '#10291faa', justifyContent: 'center', alignItems: 'center', padding: 22 }, sheet: { width: '100%', maxWidth: 440, backgroundColor: '#fff', padding: 26, borderRadius: 24, gap: 20 }, bold: { fontWeight: '800', color: '#173c2e' },
 });

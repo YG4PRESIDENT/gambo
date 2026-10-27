@@ -10,6 +10,8 @@
     "./exits": "./src/exits.ts",
     "./funding": "./src/funding.ts",
     "./financial-recovery": "./src/financial-recovery.ts",
+    "./sandbox": "./src/sandbox.ts",
+    "./collateral-offramp": "./src/collateral-offramp.ts",
     "./interpretation": "./src/interpretation.ts",
     "./operations": "./src/operations.ts",
     "./portfolio": "./src/portfolio.ts",

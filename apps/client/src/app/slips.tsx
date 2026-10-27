@@ -115,7 +115,7 @@ export default function SlipsScreen() {
       {drafts?.length === 0 ? <Text>No synchronized drafts were returned for this account. Local-only drafts are not included.</Text> : null}
       {drafts?.map((draft) => <View key={draft.draftId} style={{ paddingVertical: 14, gap: 8, borderBottomWidth: 1, borderColor: '#ddd' }}>
         <Text style={{ fontWeight: '600' }}>{draft.input.text}</Text>
-        <Text>{draft.input.mode} · {draft.input.legs.length} selection(s) · {formatUnits(BigInt(draft.input.budgetUnits))} pUSD draft cap</Text>
+        <Text>{draft.input.mode} · {draft.input.legs.length} selection(s) · ${formatUnits(BigInt(draft.input.budgetUnits))} stake</Text>
         <Text>Revision {draft.revision} · saved {draft.createdAt}</Text>
         <Button title="Review opening this saved slip" disabled={busy || !!slip.pending || !slip.ready} onPress={() => void reviewSaved(draft)} />
       </View>)}

@@ -10,8 +10,11 @@ import { useAccountBootstrap } from '../features/account/useAccountBootstrap';
 import { OperationRecoveryPanel } from '../features/account/OperationRecoveryPanel';
 import { WalletStatus } from '../features/account/WalletStatus';
 import { clearQuote, flushSlip, getSlip, synchronizeSlip, useSlip } from '../state/slip';
+import { useSandbox } from '../sandbox/SandboxProvider';
+import { SandboxAccountScreen } from '../sandbox/SandboxAccountScreen';
 
-export default function AccountScreen() {
+export default function AccountScreen() { return useSandbox().enabled ? <SandboxAccountScreen /> : <LiveAccountScreen />; }
+function LiveAccountScreen() {
   const wallet = useGamboWallet();
   const account = useAccountBootstrap(wallet);
   const slip = useSlip();

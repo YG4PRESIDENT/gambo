@@ -3,6 +3,7 @@ import { positiveUnitsSchema, unitsSchema } from './money';
 import { moneyAddressSchema } from './funding';
 import { signatureSchema } from './signing';
 import { redemptionTargetSchema } from './redemption';
+import { collateralUnwrapCalls, collateralUnwrapTermsSchema } from './collateral-offramp';
 
 const field = <N extends string, T extends string>(name: N, type: T) => z.object({ name: z.literal(name), type: z.literal(type) }).strict();
 export const walletCallSchema = z.object({ target: moneyAddressSchema, value: z.literal('0'),
@@ -22,6 +23,7 @@ export type WalletBatch = z.infer<typeof walletBatchSchema>;
 export const walletActionTermsSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('transfer_collateral_to_owner'), asset: moneyAddressSchema,
     recipient: moneyAddressSchema, amountUnits: positiveUnitsSchema }).strict(),
+  collateralUnwrapTermsSchema,
   z.object({ kind: z.literal('redeem_positions'), target: redemptionTargetSchema,
     positionKeys: z.array(z.string().min(1).max(100)).min(1).max(500),
     balances: z.array(z.object({ positionKey: z.string().min(1).max(100), units: positiveUnitsSchema }).strict()).min(1).max(500),
@@ -64,6 +66,11 @@ export function validateWalletActionChallenge(raw: unknown, expected: WalletActi
     if (review.calls.length !== 1 || review.terms.recipient.toLowerCase() !== review.ownerEoa.toLowerCase()
       || !call || call.target.toLowerCase() !== review.terms.asset.toLowerCase()
       || call.data.toLowerCase() !== transferCollateralData(review.terms.recipient, review.terms.amountUnits)) throw new Error('Transfer differs from the exact reviewed collateral and personal recipient.');
+  }
+  if (review.terms.kind === 'unwrap_collateral_to_usdce') {
+    const terms = review.terms, expectedCalls = collateralUnwrapCalls(terms);
+    if ([review.depositWallet, terms.asset, terms.offramp, terms.vault].some((address) => address.toLowerCase() === terms.recipient.toLowerCase())
+      || JSON.stringify(review.calls) !== JSON.stringify(expectedCalls)) throw new Error('Unwrap differs from the exact reviewed approval, asset, amount or recipient.');
   }
   return value;
 }

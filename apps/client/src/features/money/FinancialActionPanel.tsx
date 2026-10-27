@@ -34,6 +34,7 @@ export function FinancialActionPanel({ action }: { action?: FinancialAction }) {
   const reference = useFinancialReference();
   const [record, setRecord] = useState<RecordView | null>(null);
   const [amount, setAmount] = useState('');
+  const [recipient, setRecipient] = useState('');
   const [consent, setConsent] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -89,7 +90,8 @@ export function FinancialActionPanel({ action }: { action?: FinancialAction }) {
     } else {
       const body = action?.kind === 'redeem'
         ? { action: 'prepare', kind: 'redeem_positions', target: action.target, idempotencyKey: randomUUID() }
-        : { action: 'prepare', kind: 'transfer_collateral_to_owner', amountUnits: parseUnits(amount).toString(), idempotencyKey: randomUUID() };
+        : { action: 'prepare', kind: 'unwrap_collateral_to_usdce', recipientAddress: recipient.trim() || adapter.current.address,
+          amountUnits: parseUnits(amount).toString(), idempotencyKey: randomUUID() };
       next = parseView('wallet', await apiV1Request<unknown>('/api/v1/wallet/actions', { token, body })); guard();
     }
     if (!adapter.current.userId || !adapter.current.address) throw new Error('Your verified personal signer is required.');
@@ -145,16 +147,17 @@ export function FinancialActionPanel({ action }: { action?: FinancialAction }) {
   const expiresAt = visible ? visible.kind === 'sell' ? visible.value.challenge.quote.expiresAt : visible.value.challenge.review.expiresAt : null;
   const seconds = expiresAt ? Math.max(0, Math.ceil((Date.parse(expiresAt) - now) / 1000)) : 0;
   return <View style={{ gap: 14, borderWidth: 1, borderColor: '#c9d7c7', borderRadius: 14, padding: 18 }}>
-    <Text accessibilityRole="header" style={{ fontSize: 21, fontWeight: '700' }}>{action?.kind === 'sell' ? 'Review cash-out' : action?.kind === 'redeem' ? 'Review venue redemption' : 'Crypto withdrawal'}</Text>
+    <Text accessibilityRole="header" style={{ fontSize: 21, fontWeight: '700' }}>{action?.kind === 'sell' ? 'Review cash-out' : action?.kind === 'redeem' ? 'Collect winnings' : 'Withdraw'}</Text>
     {!reference.ready ? <><Text accessibilityRole="alert">{reference.error || 'Restoring the original financial reference…'}</Text>{reference.error ? <ActionButton title="Retry original reference restore (do not overwrite)" secondary onPress={() => void hydrateFinancialReference()} /> : null}</> : null}
     {marker && !belongs ? <Text accessibilityRole="alert">Sign back in to the original personal wallet to recover its operation. Another account cannot replace it.</Text> : null}
     {!marker ? <>
-      {!action ? <><Text>Current supported transfer: pUSD on Polygon → your verified personal EOA only. This is not USDC, an exchange deposit, an arbitrary-address route or bank/card payout.</Text>
-        <Text selectable>Recipient: {wallet.address ?? 'Sign in to verify your personal address'}</Text>
-        <TextInput accessibilityLabel="Withdrawal amount in pUSD" keyboardType="decimal-pad" maxLength={40} value={amount} onChangeText={setAmount} placeholder="Amount in pUSD" style={{ padding: 14, borderWidth: 1, borderColor: '#bbb', borderRadius: 8 }} />
+      {!action ? <><Text>Review a withdrawal to your connected destination.</Text>
+        <TextInput accessibilityLabel="Withdrawal destination" maxLength={42} value={recipient} onChangeText={setRecipient} placeholder={wallet.address ?? 'Polygon withdrawal address'} autoCapitalize="none" style={{ padding: 14, borderWidth: 1, borderColor: '#bbb', borderRadius: 8 }} />
+        <Text style={{ fontSize: 12 }}>Delivery: USDC.e · Polygon</Text>
+        <TextInput accessibilityLabel="Withdrawal amount ($)" keyboardType="decimal-pad" maxLength={40} value={amount} onChangeText={setAmount} placeholder="Amount ($)" style={{ padding: 14, borderWidth: 1, borderColor: '#bbb', borderRadius: 8 }} />
       </> : action.kind === 'sell' ? <><Text selectable>{action.positionKey}</Text><Text>Requested sale: {formatUnits(BigInt(action.sizeUnits))} shares. No automatic downsize or replacement.</Text></> : <Text selectable>Target: {action.target.kind === 'combo' ? action.target.positionId : action.target.conditionId}</Text>}
-      <ActionButton title={wallet.authenticated ? 'Request exact money-out review' : 'Sign in to review money-out'} disabled={!reference.ready || busy || (!action && wallet.authenticated && !amount.trim())} onPress={() => void prepare()} />
-      <Text>Requesting a review does not sign or submit. Provider, eligibility, sponsorship, fresh owned funds and supported contracts are checked by the server.</Text>
+      <ActionButton title={wallet.authenticated ? 'Review withdrawal' : 'Continue to review'} disabled={!reference.ready || busy || (!action && wallet.authenticated && !amount.trim())} onPress={() => void prepare()} />
+
     </> : null}
     {belongs ? <><Text selectable>Original {marker!.kind} operation {marker!.operationId}</Text><Text>Local phase: {marker!.phase}. Never automatically re-signed or resubmitted.</Text>
       <ActionButton title="Refresh original operation" secondary disabled={busy} onPress={() => void refresh()} />
@@ -166,23 +169,23 @@ export function FinancialActionPanel({ action }: { action?: FinancialAction }) {
         <Text selectable>Personal Deposit Wallet: {visible.value.challenge.quote.depositWallet}</Text>
         <Text>Route: {visible.value.challenge.quote.route === 'combo_sell_rfq' ? 'Actual Combo SELL RFQ' : 'CLOB FOK sale'}. This is not a purchase.</Text>
         <Text>Sell {formatUnits(BigInt(visible.value.challenge.quote.sizeUnits))} shares</Text>
-        <Text>Gross: {formatUnits(BigInt(visible.value.challenge.quote.grossReceiveUnits))} pUSD</Text>
-        <Text>Venue fee {visible.value.challenge.quote.feeTerms === 'caps' ? 'cap' : ''}: {formatUnits(BigInt(visible.value.challenge.quote.venueFeeUnits))} pUSD · builder fee: {formatUnits(BigInt(visible.value.challenge.quote.builderFeeUnits))} pUSD</Text>
-        <Text>{visible.value.challenge.quote.feeTerms === 'caps' ? 'Minimum net' : 'Quoted net'}: {formatUnits(BigInt(visible.value.challenge.quote.netReceiveUnits))} pUSD. Liquidity is not guaranteed.</Text>
-        {visible.value.fills.map((fill) => <Text selectable key={fill.id}>Confirmed sale: {formatUnits(BigInt(fill.quantityUnits))} shares · {formatUnits(BigInt(fill.netReceiveUnits))} pUSD net · {fill.transactionHash}</Text>)}
+        <Text>Gross: ${formatUnits(BigInt(visible.value.challenge.quote.grossReceiveUnits))}</Text>
+        <Text>Venue fee {visible.value.challenge.quote.feeTerms === 'caps' ? 'cap' : ''}: ${formatUnits(BigInt(visible.value.challenge.quote.venueFeeUnits))} · builder fee: ${formatUnits(BigInt(visible.value.challenge.quote.builderFeeUnits))}</Text>
+        <Text>{visible.value.challenge.quote.feeTerms === 'caps' ? 'Minimum net' : 'Quoted net'}: ${formatUnits(BigInt(visible.value.challenge.quote.netReceiveUnits))}</Text>
+        {visible.value.fills.map((fill) => <Text selectable key={fill.id}>Confirmed sale: {formatUnits(BigInt(fill.quantityUnits))} shares · ${formatUnits(BigInt(fill.netReceiveUnits))} net · {fill.transactionHash}</Text>)}
       </> : <>
         <Text selectable>Personal Deposit Wallet {visible.value.challenge.review.depositWallet}</Text>
-        {visible.value.challenge.review.terms.kind === 'transfer_collateral_to_owner' ? <><Text>Exact debit: {formatUnits(BigInt(visible.value.challenge.review.terms.amountUnits))} pUSD · Polygon 137</Text><Text selectable>Recipient: {visible.value.challenge.review.terms.recipient}</Text></> : visible.value.challenge.review.terms.balances.map((balance) => <Text key={balance.positionKey}>{balance.positionKey}: redeem exactly {formatUnits(BigInt(balance.units))} shares</Text>)}
-        <Text>Gas sponsorship: separately verified for this review. No bank payout or local balance credit.</Text>
+        {'amountUnits' in visible.value.challenge.review.terms ? <><Text>Withdrawal: ${formatUnits(BigInt(visible.value.challenge.review.terms.amountUnits))}</Text><Text selectable>Recipient: {visible.value.challenge.review.terms.recipient}</Text></> : visible.value.challenge.review.terms.balances.map((balance) => <Text key={balance.positionKey}>{balance.positionKey}: redeem exactly {formatUnits(BigInt(balance.units))} shares</Text>)}
+        <Text>Network fee: covered</Text>
         {visible.value.transactionHash ? <Text selectable>Original transaction {visible.value.transactionHash}</Text> : null}
       </>}
       {visible.value.state === 'awaiting_signature' ? <>
-        <Text>Review expires in {seconds}s. Expiry never authorizes a new operation.</Text>
+        <Text>Quote expires in {seconds}s</Text>
         {marker?.phase === 'reviewed' ? <><Pressable accessibilityRole="checkbox" accessibilityState={{ checked: consent === fingerprint(visible), disabled: busy || seconds === 0 }} disabled={busy || seconds === 0} style={{ paddingVertical: 14 }} onPress={() => setConsent(consent ? null : fingerprint(visible))}><Text>{consent ? '☑' : '☐'} I reviewed this exact {visible.kind === 'sell' ? 'sale and minimum net' : 'wallet action, debit and recipient'}.</Text></Pressable>
-          <ActionButton title={visible.kind === 'sell' ? 'Sign and submit this sale once' : 'Sign and submit this wallet action once'} disabled={busy || seconds === 0 || consent !== fingerprint(visible) || !signerMatches || recoveryState !== 'current'} onPress={() => void sign()} />
+          <ActionButton title={visible.kind === 'sell' ? 'Confirm cash-out' : 'Confirm withdrawal'} disabled={busy || seconds === 0 || consent !== fingerprint(visible) || !signerMatches || recoveryState !== 'current'} onPress={() => void sign()} />
         </> : <Text accessibilityRole="alert">A signing attempt already began. Read or revoke the original unused authorization; do not sign another copy.</Text>}
-        <ActionButton title="Revoke unused server authorization" secondary disabled={busy} onPress={() => void revoke()} /><Text>Unused revocation is not venue cancellation or on-chain signature invalidation. A claimed or unknown action cannot be reset.</Text>
-      </> : !terminal(visible) ? <Text accessibilityRole="alert">Keep this original identity. Unknown or partial results are not permission to repeat the sale or withdrawal. No balance was credited here.</Text> : <ActionButton title="Acknowledge verified terminal result" secondary disabled={busy} onPress={() => void dismiss()} />}
+        <ActionButton title="Cancel review" secondary disabled={busy} onPress={() => void revoke()} />
+      </> : !terminal(visible) ? <Text accessibilityRole="alert">Confirming your original request. Refresh for an update.</Text> : <ActionButton title="Acknowledge verified terminal result" secondary disabled={busy} onPress={() => void dismiss()} />}
     </> : null}
     {error ? <Text accessibilityRole="alert">{error}</Text> : null}
   </View>;

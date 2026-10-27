@@ -1,49 +1,24 @@
-import { Button, StyleSheet, Text, View } from 'react-native';
-import { UNCONFIGURED_MONEY_READINESS, type MoneyAsset, type MoneyStatus } from '@gambo/core/funding';
-import { formatUnits } from '@gambo/core/money';
-
-function amount(units: string, asset: MoneyAsset): string {
-  return `${formatUnits(BigInt(units), asset.decimals)} ${asset.kind === 'crypto' ? asset.symbol : asset.currency}`;
-}
+import { useState } from 'react';
+import { Button, Pressable, Text, View } from 'react-native';
+import type { MoneyStatus } from '@gambo/core/funding';
+import { assetAmount as amount } from '../../presentation/money';
 export function MoneyPanel({ status, loading = false, error, onRefresh }: {
   status: MoneyStatus | null; loading?: boolean; error?: string; onRefresh?: () => void;
 }) {
-  const readiness = status?.readiness ?? UNCONFIGURED_MONEY_READINESS;
+  const [details, setDetails] = useState(false);
   const plan = status?.plan;
-  return <View style={styles.panel}>
-    <Text accessibilityRole="header" style={styles.heading}>Money</Text>
-    <Text>Spendable pUSD balance: not verified here.</Text>
-    <Text>Deposits require an accepted funding and money-out route. Money-out below requires its own exact review and owner signature; opening this screen moves nothing.</Text>
-    {readiness.blockers.map((blocker) => <Text key={blocker}>• {blocker}</Text>)}
-    <Text>Custom bank/card payout is not offered. External USDC conversion and arbitrary-destination transfers are not verified by the current adapter.</Text>
-    {error ? <Text accessibilityRole="alert">{error}</Text> : null}
-    {onRefresh ? <Button title={loading ? 'Checking status…' : 'Refresh verified account status'} disabled={loading} onPress={onRefresh} /> : null}
-    {plan ? <View style={styles.panel}>
-      <Text accessibilityRole="header" style={styles.heading}>{plan.kind === 'funding' ? 'Funding plan' : plan.kind === 'fiat_payout' ? 'Bank/card payout plan' : 'Crypto transfer plan'}</Text>
-      <Text selectable>Plan {plan.id}</Text>
-      <Text>Maximum debit: {amount(plan.maxDebitUnits, plan.debitAsset)}</Text>
-      <Text>Terms expire: {plan.expiresAt}. Expired terms cannot start a payment.</Text>
-      {plan.legs.map((leg) => {
-        const state = status?.operation?.legs.find((l) => l.legId === leg.id);
-        return <View key={leg.id} style={styles.leg}>
-          <Text style={styles.label}>{leg.kind.replaceAll('_', ' ')} · {state?.state.replaceAll('_', ' ') ?? 'not started'}</Text>
-          <Text>Provider: {leg.provider}</Text>
-          <Text>Input: {amount(leg.inputUnits, leg.inputAsset)} · route minimum: {amount(leg.minimumInputUnits, leg.inputAsset)}</Text>
-          <Text>Minimum delivery: {amount(leg.minimumReceiveUnits, leg.outputAsset)}</Text>
-          <Text selectable>Recipient: {leg.destination.kind === 'wallet' ? leg.destination.address : leg.destination.label}</Text>
-          {leg.outputAsset.kind === 'crypto' ? <Text selectable>Polygon 137 · asset contract {leg.outputAsset.contract}</Text> : null}
-          {leg.fees.map((fee, index) => <Text key={index}>{fee.label}: {amount(fee.units, fee.asset)} ({fee.collection.replaceAll('_', ' ')})</Text>)}
-          {leg.requirements.length ? <Text>Required by route: {leg.requirements.join(', ').replaceAll('_', ' ')}</Text> : null}
-          {state?.state === 'unknown' ? <Text accessibilityRole="alert">Outcome unknown. Do not repeat the payment; reconcile the original reference.</Text> : null}
-          {state?.receivedUnits && state.state === 'confirmed' ? <Text>Independently confirmed delivery: {amount(state.receivedUnits, leg.outputAsset)}. This is not a fresh spendable balance.</Text> : null}
-        </View>;
-      })}
+  return <View style={{ gap: 16 }}>
+    <Text accessibilityRole="header" style={{ fontSize: 27, fontWeight: '800', color: '#173c2e' }}>Your money.</Text>
+    {error ? <Text accessibilityRole="alert">{error.replace(/\bpUSD\b/g, 'dollars')}</Text> : null}
+    {onRefresh ? <Button title={loading ? 'Refreshing…' : 'Refresh balance'} disabled={loading} onPress={onRefresh} /> : null}
+    {plan ? <View style={{ gap: 12, padding: 18, borderWidth: 1, borderColor: '#dfe8da', borderRadius: 16 }}>
+      <Text style={{ fontWeight: '700' }}>{plan.kind === 'funding' ? 'Add funds' : 'Withdrawal'} · {amount(plan.maxDebitUnits, plan.debitAsset)}</Text>
+      {plan.legs.map((leg) => <View key={leg.id} style={{ gap: 7 }}><Text>{leg.provider} · minimum delivery {amount(leg.minimumReceiveUnits, leg.outputAsset)}</Text>
+        {leg.fees.map((fee, index) => <Text key={index}>{fee.label}: {amount(fee.units, fee.asset)}</Text>)}
+        <Text>{status?.operation?.legs.find((item) => item.legId === leg.id)?.state.replaceAll('_', ' ') ?? 'Ready for review'}</Text>
+      </View>)}
     </View> : null}
-    <Text>A funding window closing or reporting success is not pUSD balance proof. USDC, conversion and pUSD delivery are separate steps.</Text>
-    <Text>Selling a position, venue settlement, redemption, crypto transfer and bank/card payout are separate operations.</Text>
+    <Pressable accessibilityRole="button" aria-expanded={details} accessibilityState={{ expanded: details }} onPress={() => setDetails(!details)}><Text style={{ color: '#6a8260', fontSize: 12 }}>Account details {details ? '−' : '+'}</Text></Pressable>
+    {details ? <Text style={{ fontSize: 12, color: '#7e8a75' }}>{status?.readiness.blockers.map((text) => text.replace(/\bpUSD\b/g, 'dollars')).join('\n') ?? 'Connect your account to view available payment routes.'}</Text> : null}
   </View>;
 }
-const styles = StyleSheet.create({
-  panel: { gap: 14 }, heading: { fontSize: 24, fontWeight: '700' }, label: { fontWeight: '600' },
-  leg: { gap: 8, padding: 14, borderWidth: 1, borderColor: '#aaa', borderRadius: 10 },
-});

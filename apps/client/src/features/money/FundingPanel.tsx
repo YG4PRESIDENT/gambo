@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { storedFundingPlanSchema, type MoneyPlan } from '@gambo/core/funding';
-import { formatUnits, parseUnits } from '@gambo/core/money';
+import { parseUnits } from '@gambo/core/money';
 import { apiV1Request } from '../../api';
+import { assetAmount } from '../../presentation/money';
 import { ActionButton } from '../../components/ActionButton';
 import { useGamboWallet } from '../../wallet/useGamboWallet';
 import { useGamboFunding } from '../../wallet/useGamboFunding';
@@ -57,13 +58,13 @@ export function FundingPanel() {
   }
   return <View style={{ gap: 14, padding: 18, borderWidth: 1, borderColor: '#c9d7c7', borderRadius: 14 }}>
     <Text accessibilityRole="header" style={{ fontSize: 21, fontWeight: '700' }}>Add money</Text>
-    <Text>Deposits stay blocked until a supported money-out route and exact USDC → spendable pUSD delivery are verified. Checking does not open a payment provider or authorize a bet.</Text>
+    <Text>Choose an amount, then review your funding options.</Text>
     <TextInput accessibilityLabel="Maximum funding debit" keyboardType="decimal-pad" maxLength={40} value={amount} onChangeText={(value) => { setAmount(value); setReview(null); }} placeholder="Maximum amount" style={{ padding: 14, borderWidth: 1, borderColor: '#bbb', borderRadius: 8 }} />
     <ActionButton title={wallet.authenticated ? 'Check funding route (no payment)' : 'Sign in to check funding'} disabled={busy || wallet.authenticated && !amount.trim()} onPress={() => void check()} />
-    {plan ? <><Text>Maximum debit: {formatUnits(BigInt(plan.maxDebitUnits), plan.debitAsset.decimals)} {plan.debitAsset.kind === 'crypto' ? plan.debitAsset.symbol : plan.debitAsset.currency}</Text>
+    {plan ? <><Text>Maximum debit: {assetAmount(plan.maxDebitUnits, plan.debitAsset)}</Text>
       <Text selectable>Personal destination: {plan.personalWallet}</Text>
-      {plan.legs.map((leg) => <View key={leg.id} style={{ gap: 8 }}><Text>{leg.kind}: minimum delivery {formatUnits(BigInt(leg.minimumReceiveUnits), leg.outputAsset.decimals)} {leg.outputAsset.kind === 'crypto' ? leg.outputAsset.symbol : leg.outputAsset.currency}.</Text>
-        {leg.fees.map((fee, index) => <Text key={index}>{fee.label}: {formatUnits(BigInt(fee.units), fee.asset.decimals)} {fee.asset.kind === 'crypto' ? fee.asset.symbol : fee.asset.currency} · {fee.collection.replaceAll('_', ' ')}</Text>)}
+      {plan.legs.map((leg) => <View key={leg.id} style={{ gap: 8 }}><Text>{leg.kind}: minimum delivery {assetAmount(leg.minimumReceiveUnits, leg.outputAsset)}.</Text>
+        {leg.fees.map((fee, index) => <Text key={index}>{fee.label}: {assetAmount(fee.units, fee.asset)} · {fee.collection.replaceAll('_', ' ')}</Text>)}
         <Text>Required: {leg.requirements.join(', ').replaceAll('_', ' ') || 'No additional route requirements listed'}</Text>
       </View>)}
       <Text>Terms expire {plan.expiresAt}. Provider requirements and identity checks apply.</Text>

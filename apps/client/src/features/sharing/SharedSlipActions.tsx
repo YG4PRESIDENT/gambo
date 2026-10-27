@@ -9,8 +9,8 @@ import { editSlip, getSlip, sealSlip, synchronizeSlip, useSlip } from '../../sta
 import type { WalletAdapter } from '../../wallet/context';
 import { ActionButton } from '../../components/ActionButton';
 
-type Props = { wallet: WalletAdapter; account: { key: string; state: string; current: { current: string } } };
-export function SharedSlipActions({ wallet, account }: Props) {
+type Props = { wallet: WalletAdapter; account: { key: string; state: string; current: { current: string } }; incomingOnly?: boolean };
+export function SharedSlipActions({ wallet, account, incomingOnly = false }: Props) {
   const params = useLocalSearchParams<{ sharedSlipId?: string | string[] }>();
   const id = typeof params.sharedSlipId === 'string' ? params.sharedSlipId : '';
   const slip = useSlip();
@@ -59,7 +59,7 @@ export function SharedSlipActions({ wallet, account }: Props) {
       if (getSlip().editor !== original || getSlip().contextEpoch !== epoch || account.current.current !== accountKey || getSlip().pending) throw new Error('Slip or account changed. Review the shared selections again.');
       await editSlip({ selections, mode: share.mode, basketConsent: false,
         text: original.text.trim() ? original.text : 'My selections from this shared slip' });
-      setMessage('Exact selections copied, not a bet. Your own amount is unchanged. Review the mode and any Basket weights, then save a fresh owned revision.');
+      setMessage('Selections added. Your stake stays the same.');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Exact current terms are unavailable. Nothing was copied.'); }
     finally { inFlight.current = false; setBusy(false); }
   }
@@ -103,7 +103,7 @@ export function SharedSlipActions({ wallet, account }: Props) {
       </Text>)}
       <Button title={`Recheck exact terms and copy as ${share.mode}`} disabled={busy || !slip.ready || !!slip.pending} onPress={() => void copySelections()} />
     </> : null}
-    <ActionButton title={sharingOpen ? 'Hide sharing options' : 'Share selections'} secondary disabled={!slip.ready || !slip.editor.selections.length} onPress={() => setSharingOpen((value) => !value)} />
+    {!incomingOnly ? <ActionButton title={sharingOpen ? 'Hide sharing options' : 'Share selections'} secondary disabled={!slip.ready || !slip.editor.selections.length} onPress={() => setSharingOpen((value) => !value)} /> : null}
     {sharingOpen || published ? <><Text style={{ fontWeight: '700' }}>Share selections, not money</Text>
     <Text>Publishing makes the exact selection and rules visible to anyone with the link. Your take text, amount, account and wallet are omitted. Copies cannot be recalled.</Text>
     {!linkConfigured ? <Text>Public sharing needs an owner-configured, verified HTTPS link origin.</Text> : <>

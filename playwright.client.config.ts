@@ -12,7 +12,7 @@ if (runningClient) {
 export default defineConfig({
   testDir: './tests/e2e-client', outputDir: 'test-results-client',
   fullyParallel: true, workers: 1, retries: 0, timeout: 120_000, reporter: 'list',
-  use: { baseURL: runningClient ?? 'http://localhost:8081', screenshot: 'only-on-failure', trace: 'retain-on-failure' },
+  use: { baseURL: runningClient ?? 'http://localhost:8087', screenshot: 'only-on-failure', trace: 'retain-on-failure' },
   projects: [
     { name: 'expo-desktop-web', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 1000 } } },
     { name: 'expo-mobile-web', use: { ...devices['Pixel 7'] } },
@@ -24,9 +24,9 @@ export default defineConfig({
       env: { NEXT_TELEMETRY_DISABLED: '1', GAMBO_TRADING_ENABLED: 'false' },
     },
     {
-      command: 'npm exec --workspace=@gambo/client -- expo start --web --host localhost --port 8081 --max-workers 1',
-      url: 'http://localhost:8081/status', timeout: 180_000, reuseExistingServer: false, stdout: 'pipe', stderr: 'pipe',
-      env: { CI: '1', BROWSER: 'none', EXPO_NO_TELEMETRY: '1', EXPO_PUBLIC_API_URL: 'http://127.0.0.1:3012', EXPO_PUBLIC_PRIVY_APP_ID: '', EXPO_PUBLIC_PRIVY_NATIVE_CLIENT_ID: '' },
+      command: 'npm exec --workspace=@gambo/client -- expo start --web --host localhost --port 8087 --max-workers 1',
+      url: 'http://localhost:8087/status', timeout: 180_000, reuseExistingServer: false, stdout: 'pipe', stderr: 'pipe',
+      env: { CI: '1', BROWSER: 'none', EXPO_NO_TELEMETRY: '1', EXPO_PUBLIC_API_URL: 'http://127.0.0.1:3012', EXPO_PUBLIC_SANDBOX_EXECUTION_MODE: 'false', EXPO_PUBLIC_PRIVY_APP_ID: '', EXPO_PUBLIC_PRIVY_NATIVE_CLIENT_ID: '' },
     },
   ],
 });

@@ -7,9 +7,12 @@ import { apiV1Request } from '../api';
 import { useGamboWallet } from '../wallet/useGamboWallet';
 import { MoneyPanel } from '../features/money/MoneyPanel';
 import { FinancialActionPanel } from '../features/money/FinancialActionPanel';
+import { useSandbox } from '../sandbox/SandboxProvider';
+import { SandboxAccountScreen } from '../sandbox/SandboxAccountScreen';
 import { FundingPanel } from '../features/money/FundingPanel';
 
-export default function MoneyScreen() {
+export default function MoneyScreen() { return useSandbox().enabled ? <SandboxAccountScreen /> : <LiveMoneyScreen />; }
+function LiveMoneyScreen() {
   const wallet = useGamboWallet();
   const adapter = useRef(wallet);
   useLayoutEffect(() => { adapter.current = wallet; });

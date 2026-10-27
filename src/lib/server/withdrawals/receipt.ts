@@ -1,8 +1,9 @@
 import 'server-only';
-import { createPublicClient, decodeEventLog, erc20Abi, erc1155Abi, http } from 'viem';
+import { createPublicClient, decodeEventLog, erc20Abi, erc1155Abi, http, parseAbi } from 'viem';
 import { polygon } from 'viem/chains';
 import { production } from '@polymarket/client';
 import { z } from '@gambo/core/validation';
+import { POLYGON_USDCE, COLLATERAL_OFFRAMP } from '@gambo/core/collateral-offramp';
 import type { WalletActionChallenge } from '@gambo/core/wallet-actions';
 import { walletSetupRequirements } from '../accounts/wallet';
 
@@ -13,7 +14,8 @@ type ReceiptLog = { address: string; data: `0x${string}`; topics: readonly `0x${
  */
 export function verifyWalletActionLogs(challenge: WalletActionChallenge, logs: readonly ReceiptLog[]): void {
   const { review } = challenge, { contracts } = walletSetupRequirements();
-  let out = 0n;
+  let out = 0n, delivered = 0n, burned = 0n, unwraps = 0;
+  const approvals: bigint[] = [];
   const burns = new Map<string, bigint>();
   if (new Set(logs.map((log) => log.logIndex)).size !== logs.length) throw new Error('Duplicate receipt log identity.');
   const burnContract = review.calls.some((call) => same(call.target, contracts.conditionalTokens)) ? contracts.conditionalTokens : contracts.positionManager;
@@ -21,12 +23,42 @@ export function verifyWalletActionLogs(challenge: WalletActionChallenge, logs: r
     if (log.removed || log.logIndex === null) throw new Error('Noncanonical receipt log.');
     if (same(log.address, contracts.collateralToken)) {
       let event;
+      try { event = decodeEventLog({ abi: erc20Abi, data: log.data, topics: log.topics as [`0x${string}`, ...`0x${string}`[]] }); } catch { /* May be the separately verified Unwrapped event. */ }
+      if (review.terms.kind === 'unwrap_collateral_to_usdce' && event?.eventName === 'Approval' && same(event.args.owner, review.depositWallet)) {
+        if (!same(event.args.spender, COLLATERAL_OFFRAMP) || ![0n, BigInt(review.terms.amountUnits)].includes(event.args.value)) throw new Error('Unreviewed unwrap allowance.');
+        approvals.push(event.args.value);
+      }
+      if (event?.eventName === 'Transfer') {
+        const { from, to, value } = event.args;
+        if (same(from, review.depositWallet)) {
+          const recipient = review.terms.kind === 'transfer_collateral_to_owner' ? review.terms.recipient
+            : review.terms.kind === 'unwrap_collateral_to_usdce' ? contracts.collateralToken : null;
+          if (!recipient || !same(to, recipient)) throw new Error('Unreviewed collateral debit.');
+          out += value;
+        }
+        if (review.terms.kind === 'unwrap_collateral_to_usdce' && same(from, contracts.collateralToken) && /^0x0{40}$/i.test(to)) burned += value;
+      }
+    }
+    if (review.terms.kind === 'unwrap_collateral_to_usdce' && same(log.address, contracts.collateralToken)) {
+      try {
+        const event = decodeEventLog({ abi: parseAbi(['event Unwrapped(address indexed caller, address indexed asset, address indexed to, uint256 amount)']),
+          data: log.data, topics: log.topics as [`0x${string}`, ...`0x${string}`[]] });
+        if (same(event.args.to, review.terms.recipient)) {
+          if (!same(event.args.caller, COLLATERAL_OFFRAMP) || !same(event.args.asset, POLYGON_USDCE)
+            || event.args.amount !== BigInt(review.terms.amountUnits)) throw new Error('Unreviewed underlying unwrap.');
+          unwraps++;
+        }
+      } catch (error) { if (error instanceof Error && error.message === 'Unreviewed underlying unwrap.') throw error; }
+    }
+    if (review.terms.kind === 'unwrap_collateral_to_usdce' && same(log.address, POLYGON_USDCE)) {
+      let event;
       try { event = decodeEventLog({ abi: erc20Abi, data: log.data, topics: log.topics as [`0x${string}`, ...`0x${string}`[]] }); } catch { continue; }
-      if (event.eventName !== 'Transfer') continue;
-      const { from, to, value } = event.args;
-      if (same(from, review.depositWallet)) {
-        if (review.terms.kind !== 'transfer_collateral_to_owner' || !same(to, review.terms.recipient)) throw new Error('Unreviewed collateral debit.');
-        out += value;
+      if (event.eventName === 'Transfer') {
+        if (same(event.args.from, review.depositWallet)) throw new Error('Unreviewed underlying debit.');
+        if (same(event.args.to, review.terms.recipient)) {
+          if (!same(event.args.from, review.terms.vault)) throw new Error('Underlying delivery has a different source.');
+          delivered += event.args.value;
+        }
       }
     }
     if (same(log.address, contracts.conditionalTokens) || same(log.address, contracts.positionManager)) {
@@ -42,6 +74,10 @@ export function verifyWalletActionLogs(challenge: WalletActionChallenge, logs: r
   }
   if (review.terms.kind === 'transfer_collateral_to_owner') {
     if (out !== BigInt(review.terms.amountUnits)) throw new Error('Exact personal collateral delivery is unconfirmed.');
+  } else if (review.terms.kind === 'unwrap_collateral_to_usdce') {
+    const expected = BigInt(review.terms.amountUnits);
+    if (out !== expected || delivered !== expected || burned !== expected || unwraps !== 1
+      || approvals.length < 2 || approvals[0] !== expected || approvals.at(-1) !== 0n) throw new Error('Exact underlying delivery, burn and cleared allowance are unconfirmed.');
   } else {
     if (out !== 0n) throw new Error('Redemption cannot debit collateral.');
     const expected = new Map(review.terms.balances.map((balance) => {
