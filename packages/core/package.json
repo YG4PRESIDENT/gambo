@@ -16,6 +16,7 @@
     "./redemption": "./src/redemption.ts",
     "./sharing": "./src/sharing.ts",
     "./withdrawals": "./src/withdrawals.ts",
+    "./wallet-actions": "./src/wallet-actions.ts",
     "./bets": "./src/bets.ts",
     "./markets": "./src/markets.ts",
     "./money": "./src/money.ts",

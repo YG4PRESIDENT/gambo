@@ -1,0 +1,188 @@
+import 'server-only';
+import { randomUUID } from 'node:crypto';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createPublicClient, type SecureClient } from '@polymarket/client';
+import { builderApiKey } from '@polymarket/client/node';
+import { z } from '@gambo/core/validation';
+import { positiveUnitsSchema } from '@gambo/core/money';
+import { signatureSchema } from '@gambo/core/signing';
+import { redemptionTargetKey, redemptionTargetSchema, groupOwnedRedemptions } from '@gambo/core/redemption';
+import { validateWalletActionChallenge, type WalletActionReview } from '@gambo/core/wallet-actions';
+import { ApiError } from '../api-v1';
+import { decryptL2Credentials } from '../accounts/credentials';
+import { walletSetupRequirements } from '../accounts/wallet';
+import { loadOwnedSnapshot } from '../portfolio/service';
+import { assertActionPolicy, type PolicyEvidence } from '../security/boundaries';
+import type { Actor } from '../trading/bridge';
+import { createSDKSession, type SDKSession } from '../trading/sdk-signing';
+import { walletActionStore, walletActionView, type WalletActionRecord } from './journal';
+import { confirmedWalletActionReceipt } from './receipt';
+import { checkSDKWalletDeployment, inspectSDKCollateralReturn, prepareSDKMoneyOut, readSDKMoneyInventory,
+  readSDKMoneyOutStatus, submitSDKMoneyOut, verifySDKMoneyOutSignature, walletSubmissionEnvelope, type MoneyOutWallet } from './sdk';
+
+const transfer = z.object({ action: z.literal('prepare'), kind: z.literal('transfer_collateral_to_owner'),
+  amountUnits: positiveUnitsSchema, idempotencyKey: z.uuid() }).strict();
+const redeem = z.object({ action: z.literal('prepare'), kind: z.literal('redeem_positions'),
+  target: redemptionTargetSchema, idempotencyKey: z.uuid() }).strict();
+const fingerprintSchema = z.union([transfer.omit({ idempotencyKey: true }), redeem.omit({ idempotencyKey: true })]);
+export const walletActionRequestSchema = z.union([transfer, redeem,
+  z.object({ action: z.literal('execute'), operationId: z.uuid(), signature: signatureSchema }).strict(),
+  z.object({ action: z.literal('revoke'), operationId: z.uuid(), confirmRevokeUnused: z.literal(true) }).strict(),
+  z.object({ action: z.literal('reconcile'), operationId: z.uuid() }).strict(),
+  z.object({ action: z.literal('inspect_collateral_return') }).strict(),
+  z.object({ action: z.literal('read_inventory') }).strict(),
+]);
+/** A trusted provider/operator adapter, not env flags, body fields or guessed geo headers.
+ * Withdraw assessment must verify the specific purpose, personal destination,
+ * contract deployment and accepted sponsorship/costs. Read never borrows OPEN permission.
+ */
+export interface MoneyOutPolicyAdapter {
+  assess(input: { request: Request; actor: Actor; wallet: MoneyOutWallet; action: 'read' | 'withdraw'; purpose: string }): Promise<{
+    evidence: PolicyEvidence | null; sponsorshipApprovalId?: string; minimumConfirmations?: number;
+  }>;
+}
+async function ownedWallet(db: SupabaseClient, actor: Actor, id?: string): Promise<MoneyOutWallet & { ciphertext: string }> {
+  let query = db.from('gambo_wallets').select('id,owner_id,owner_eoa,deposit_address,venue_credentials_ciphertext')
+    .eq('owner_id', actor.id).eq('chain_id', 137).eq('signature_type', 3).eq('provisioning_status', 'ready');
+  if (id) query = query.eq('id', id);
+  const { data, error } = await query.limit(2);
+  if (error) throw new ApiError(503, 'WALLET_STORAGE_UNAVAILABLE', 'Your personal wallet could not be read.');
+  if (data?.length !== 1) throw new ApiError(409, 'PERSONAL_WALLET_REQUIRED', 'One verified ready personal Deposit Wallet is required.');
+  const row = data[0]!;
+  const link = await db.from('gambo_wallet_owner_links').select('owner_eoa').eq('owner_id', actor.id).eq('owner_eoa', row.owner_eoa).maybeSingle();
+  if (link.error || !link.data) throw new ApiError(409, 'WALLET_OWNERSHIP_REQUIRED', 'Verify ownership of the existing personal signer first.');
+  return { id: row.id, ownerId: actor.id, ownerEoa: row.owner_eoa, depositWallet: row.deposit_address, ciphertext: row.venue_credentials_ciphertext ?? '' };
+}
+export function createRuntimeWalletActions(request: Request, auth: { actor: Actor; db: SupabaseClient }, options: {
+  policy?: MoneyOutPolicyAdapter; now?: () => number;
+  // Trusted dependency injection for worker/local protocol tests, never constructed from HTTP JSON.
+  store?: ReturnType<typeof walletActionStore>;
+  wallet?: (id?: string) => Promise<MoneyOutWallet & { ciphertext: string }>;
+  session?: (wallet: MoneyOutWallet & { ciphertext: string }, body?: string) => Promise<SDKSession>;
+  receipt?: typeof confirmedWalletActionReceipt;
+  status?: (providerRef: string) => ReturnType<typeof readSDKMoneyOutStatus>;
+} = {}) {
+  const { actor, db } = auth, store = options.store ?? walletActionStore(db), clock = options.now ?? Date.now;
+  const wallet = options.wallet ?? ((id?: string) => ownedWallet(db, actor, id));
+  async function assess(account: MoneyOutWallet, action: 'read' | 'withdraw', purpose: string) {
+    const result = options.policy ? await options.policy.assess({ request, actor, wallet: account, action, purpose }) : null;
+    assertActionPolicy(action, actor.id, result?.evidence ?? null, clock());
+    if (action === 'withdraw' && (!result?.sponsorshipApprovalId || !Number.isInteger(result.minimumConfirmations)
+      || result.minimumConfirmations! < 1 || result.minimumConfirmations! > 1024)) throw new ApiError(503, 'MONEY_OUT_ROUTE_UNVERIFIED', 'Purpose-specific route, gas sponsorship and receipt finality must be verified.');
+    return result!;
+  }
+  async function session(account: MoneyOutWallet & { ciphertext: string }, body?: string): Promise<SDKSession> {
+    if (options.session) return options.session(account, body);
+    const builder = z.object({ key: z.string().min(1), secret: z.string().min(1), passphrase: z.string().min(1) }).safeParse({
+      key: process.env.POLY_BUILDER_API_KEY, secret: process.env.POLY_BUILDER_SECRET, passphrase: process.env.POLY_BUILDER_PASSPHRASE });
+    if (!builder.success || !account.ciphertext) throw new ApiError(503, 'WALLET_PROVIDER_NOT_CONFIGURED', 'Verified personal venue credentials and builder access are required.');
+    return createSDKSession(account.ownerEoa, account.depositWallet,
+      decryptL2Credentials(account.ciphertext, { ownerId: actor.id, walletId: account.id }), builder.data,
+      { walletSubmissionBody: body });
+  }
+  async function get(id: string): Promise<WalletActionRecord> {
+    const result = await store.get(actor.id, z.uuid().parse(id));
+    if (!result || result.ownerId !== actor.id) throw new ApiError(404, 'WALLET_ACTION_NOT_FOUND', 'Original personal wallet action not found.');
+    return result;
+  }
+  async function assertTransferFunds(client: SecureClient, account: MoneyOutWallet, units: string) {
+    const orders = await client.listOpenOrders({}, { retries: 0, timeout: 8000 }).firstPage();
+    if (orders.items.length || orders.hasMore || orders.limitReached) throw new ApiError(409, 'OPEN_ORDERS_REQUIRE_RECONCILIATION', 'Reconcile existing open orders before transferring collateral. No order was canceled.');
+    type RpcClient = { rpc: { ethCall(call: { to: string; data: `0x${string}` }, options: { timeout: number }): Promise<string> } };
+    const rpc = (client as unknown as RpcClient).rpc;
+    const balance = await rpc.ethCall({ to: walletSetupRequirements().contracts.collateralToken,
+      data: `0x70a08231${account.depositWallet.slice(2).toLowerCase().padStart(64, '0')}` }, { timeout: 8000 });
+    if (!/^0x[\da-fA-F]{64}$/.test(balance) || BigInt(balance) < BigInt(units)) throw new ApiError(409, 'COLLATERAL_BALANCE_UNAVAILABLE', 'Fresh on-chain collateral is insufficient or unavailable.');
+  }
+  return {
+    async read(id: string) { return walletActionView(await get(id)); },
+    async act(raw: unknown) {
+      const input = walletActionRequestSchema.parse(raw);
+      if (input.action === 'revoke') {
+        await get(input.operationId);
+        if (!await store.revoke(actor.id, input.operationId)) throw new ApiError(409, 'WALLET_ACTION_ALREADY_CLAIMED', 'The original action may already exist. Revocation cannot cancel an on-chain submission.');
+        return walletActionView(await get(input.operationId));
+      }
+      if (input.action === 'reconcile') {
+        const original = await get(input.operationId);
+        if (!['submitting', 'submitted', 'unknown'].includes(original.state) || !original.providerRef) return walletActionView(original);
+        const { review } = original.challenge;
+        const permission = await assess({ id: original.walletId, ownerId: actor.id, ownerEoa: review.ownerEoa, depositWallet: review.depositWallet }, 'read', review.terms.kind);
+        const builder = process.env.POLY_BUILDER_API_KEY && process.env.POLY_BUILDER_SECRET && process.env.POLY_BUILDER_PASSPHRASE
+          ? builderApiKey({ key: process.env.POLY_BUILDER_API_KEY, secret: process.env.POLY_BUILDER_SECRET, passphrase: process.env.POLY_BUILDER_PASSPHRASE }) : undefined;
+        const observed = options.status ? await options.status(original.providerRef)
+          : await readSDKMoneyOutStatus(createPublicClient({ apiKey: builder }), original.providerRef);
+        if (observed.transactionId !== original.providerRef || (original.transactionHash && observed.transactionHash
+          && original.transactionHash.toLowerCase() !== observed.transactionHash.toLowerCase())) throw new ApiError(409, 'WALLET_RECEIPT_MISMATCH', 'Keep the original provider reference and reconcile its exact receipt.');
+        let receipt: string | null = null;
+        if (observed.state === 'STATE_CONFIRMED' && observed.transactionHash && permission.minimumConfirmations) {
+          receipt = await (options.receipt ?? confirmedWalletActionReceipt)(original.challenge, observed.transactionHash, permission.minimumConfirmations);
+        }
+        // Relayer confirmation is not a wallet receipt. Failed/invalid status alone
+        // cannot release a still-valid signed batch or make an unknown action retryable.
+        await store.finish(actor.id, original.id, receipt ? 'confirmed' : ['STATE_NEW', 'STATE_EXECUTED', 'STATE_MINED', 'STATE_CONFIRMED'].includes(observed.state) ? 'submitted' : 'unknown',
+          original.providerRef, observed.transactionHash, receipt);
+        return walletActionView(await get(original.id));
+      }
+      if (input.action === 'execute') {
+        const original = await get(input.operationId);
+        if (original.state !== 'awaiting_signature') return walletActionView(original); // no new policy, credentials, nonce, submit or permission
+        const account = await wallet(original.walletId);
+        if (account.ownerId !== actor.id || account.id !== original.walletId
+          || account.depositWallet.toLowerCase() !== original.challenge.review.depositWallet.toLowerCase()
+          || account.ownerEoa.toLowerCase() !== original.challenge.review.ownerEoa.toLowerCase()) throw new ApiError(409, 'WALLET_ACTION_OWNER_CHANGED', 'Recover the original personal wallet; this operation cannot be moved to a replacement.');
+        validateWalletActionChallenge(original.challenge, original.challenge.review, account.ownerEoa, clock());
+        if (!await verifySDKMoneyOutSignature(original.challenge, input.signature)) throw new ApiError(403, 'WALLET_ACTION_SIGNATURE_INVALID', 'The exact personal owner signature is required.');
+        const permission = await assess(account, 'withdraw', original.challenge.review.terms.kind);
+        if (permission.sponsorshipApprovalId !== original.challenge.review.sponsorshipApprovalId) throw new ApiError(409, 'SPONSORSHIP_TERMS_CHANGED', 'Review the current purpose-specific sponsorship terms again.');
+        const body = JSON.stringify(walletSubmissionEnvelope(original.challenge, input.signature));
+        const sdk = await session(account, body);
+        await checkSDKWalletDeployment(sdk.client, account);
+        if (original.challenge.review.terms.kind === 'transfer_collateral_to_owner') await assertTransferFunds(sdk.client, account, original.challenge.review.terms.amountUnits);
+        if (!await store.claim(actor.id, original.id)) {
+          const current = await get(original.id);
+          if (current.state !== 'awaiting_signature') return walletActionView(current);
+          throw new ApiError(409, 'WALLET_ACTION_CONFLICT', 'The original wallet is busy or terms expired. Reconcile existing operations; do not create another copy.');
+        }
+        let result: Awaited<ReturnType<typeof submitSDKMoneyOut>>;
+        try { result = await submitSDKMoneyOut(sdk.client, original.challenge, input.signature); }
+        catch { await store.finish(actor.id, original.id, 'unknown', null, null); return walletActionView(await get(original.id)); }
+        await store.finish(actor.id, original.id, ['STATE_NEW', 'STATE_EXECUTED', 'STATE_MINED', 'STATE_CONFIRMED'].includes(result.state) ? 'submitted' : 'unknown', result.transactionId, result.transactionHash);
+        return walletActionView(await get(original.id)); // acknowledgement never credits a balance
+      }
+      if (input.action === 'read_inventory' || input.action === 'inspect_collateral_return') {
+        const account = await wallet();
+        await assess(account, 'read', input.action);
+        if (input.action === 'read_inventory') return readSDKMoneyInventory(account);
+        const sdk = await session(account);
+        return inspectSDKCollateralReturn(sdk.client, account);
+      }
+      const { idempotencyKey, ...fingerprint } = input;
+      const previous = await store.find(actor.id, idempotencyKey);
+      if (previous) {
+        if (JSON.stringify(fingerprintSchema.parse(previous.request)) !== JSON.stringify(fingerprintSchema.parse(fingerprint))) throw new ApiError(409, 'WALLET_ACTION_IDEMPOTENCY_CONFLICT', 'This key belongs to different original wallet-action terms.');
+        return walletActionView(previous);
+      }
+      const account = await wallet();
+      const permission = await assess(account, 'withdraw', input.kind);
+      const sdk = await session(account);
+      let terms: WalletActionReview['terms'];
+      let positions;
+      if (input.kind === 'transfer_collateral_to_owner') {
+        await assertTransferFunds(sdk.client, account, input.amountUnits);
+        terms = { kind: input.kind, amountUnits: input.amountUnits, asset: walletSetupRequirements().contracts.collateralToken, recipient: account.ownerEoa };
+      } else {
+        const snapshot = await loadOwnedSnapshot(db, account);
+        const age = snapshot ? clock() - Date.parse(snapshot.observedAt) : Infinity;
+        if (!snapshot?.complete || age < 0 || age > 15000) throw new ApiError(409, 'REDEMPTION_SCOPE_UNAVAILABLE', 'A complete fresh reconciled wallet scope is required before redemption. Data API marks alone are not authority.');
+        const group = groupOwnedRedemptions(snapshot.positions, actor.id, account.id).find((value) => redemptionTargetKey(value.target) === redemptionTargetKey(input.target));
+        if (!group?.redeemable) throw new ApiError(409, 'NOT_REDEEMABLE', 'Resolved unreserved owned balances are required.');
+        positions = snapshot.positions.filter((position) => group.positionKeys.includes(position.key));
+        terms = { kind: input.kind, target: group.target, positionKeys: group.positionKeys,
+          balances: positions.map((position) => ({ positionKey: position.key, units: position.ownedUnits })), balanceObservedAt: snapshot.observedAt };
+      }
+      const challenge = await prepareSDKMoneyOut({ client: sdk.client, wallet: account, id: randomUUID(), terms, sponsorshipApprovalId: permission.sponsorshipApprovalId!, positions, now: clock() });
+      return walletActionView(await store.put(idempotencyKey, fingerprint, challenge));
+    },
+  };
+}

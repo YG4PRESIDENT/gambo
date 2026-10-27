@@ -25,7 +25,8 @@ const jsonSafe = (value: unknown) => JSON.parse(JSON.stringify(value, (_key, v) 
 const comboPreparations = new WeakSet<SDKSession>();
 
 /** No user private key and no server signing authority. Any unexpected signer request fails. */
-export async function createSDKSession(owner: string, wallet: string, credentials: VenueCredentials, builder: VenueCredentials): Promise<SDKSession> {
+export async function createSDKSession(owner: string, wallet: string, credentials: VenueCredentials, builder: VenueCredentials,
+  options: { fetch?: typeof fetch; walletSubmissionBody?: string } = {}): Promise<SDKSession> {
   let captured: OrderTypedData | null = null;
   const signer: Signer = {
     async getAddress() { return owner as Awaited<ReturnType<Signer['getAddress']>>; },
@@ -36,20 +37,24 @@ export async function createSDKSession(owner: string, wallet: string, credential
     async signMessage() { throw new Error('Unapproved signing operation'); },
     async sendTransaction() { throw new Error('User-authorized Relayer provisioning is required separately'); },
   };
-  let initializing = true;
+  let initializing = true, walletPostAttempted = false;
   const transport: typeof fetch = async (input, init) => {
-    const request = new Request(input, init);
-    // SDK createSecureClient can otherwise deploy an absent wallet. Trading
-    // preparation cannot provision, rotate credentials or consume Relayer quota.
-    if ((initializing && !['GET', 'HEAD'].includes(request.method))
-      || (new URL(request.url).origin === 'https://relayer-v2.polymarket.com' && !['GET', 'HEAD'].includes(request.method))) {
-      throw new Error('Trading sessions cannot provision wallets or derive credentials. Complete reviewed account setup separately.');
+    const request = new Request(input, init), url = new URL(request.url);
+    // No initialization write, deployment, credentials rotation, or implicit approval.
+    if (initializing && !['GET', 'HEAD'].includes(request.method)) throw new Error('Trading sessions cannot provision wallets or derive credentials. Complete reviewed account setup separately.');
+    if (url.origin === 'https://relayer-v2.polymarket.com' && !['GET', 'HEAD'].includes(request.method)) {
+      if (request.method !== 'POST' || url.pathname !== '/submit' || url.search || walletPostAttempted
+        || !options.walletSubmissionBody || await request.clone().text() !== options.walletSubmissionBody) {
+        throw new Error('Only the original claimed wallet-action envelope may be submitted once.');
+      }
+      walletPostAttempted = true; // before I/O; transport loss never grants an SDK retry
     }
-    return fetch(request);
+    return (options.fetch ?? fetch)(new Request(request, { redirect: 'error' }));
   };
   const client = await createSecureClient({ signer, wallet, credentials: credentials as Parameters<typeof createSecureClient>[0]['credentials'], apiKey: builderApiKey(builder), fetch: transport });
   initializing = false;
-  if (client.account.signerType !== SignerType.OWNER || client.account.walletType !== WalletType.DEPOSIT_WALLET) throw new Error('Account is not the owner-controlled Deposit Wallet');
+  if (client.account.signerType !== SignerType.OWNER || client.account.walletType !== WalletType.DEPOSIT_WALLET
+    || client.account.signer.toLowerCase() !== owner.toLowerCase() || client.account.wallet.toLowerCase() !== wallet.toLowerCase()) throw new Error('Account is not the exact owner-controlled Deposit Wallet');
   return { client, captured: () => { const value = captured; captured = null; return value; } };
 }
 

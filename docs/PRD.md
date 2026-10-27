@@ -1,6 +1,6 @@
 # Gambo — core product contract
 
-**v0.5 · 2026-10-24. React Native/universal client clarification; Phase 1 → Phase 2 order unchanged.** Provider capabilities below distinguish documented mechanisms from unverified account access. Implementation tasks: [BUILD-PLAN.md](BUILD-PLAN.md).
+**v0.6 · Option A and guest-first flow locked by founder; Phase 1 → Phase 2 order unchanged.** Provider capabilities below distinguish documented mechanisms from unverified account access. Implementation tasks: [BUILD-PLAN.md](BUILD-PLAN.md).
 
 ## 1. The product
 
@@ -22,7 +22,8 @@ Next.js remains the backend/API and legacy read/share UI, not a native wrapper. 
 
 **Take/picks → clarify if needed → review one slip → fund if needed → confirm/place → track, sell or collect → withdraw.**
 
-- **Create:** input, focused clarification and a persistent slip. Do not silently change a statistic, threshold, fixture or winning condition to fit available markets.
+- **Create without login:** take entry, real-market interpretation/clarification and a Persistent Slip Drawer with editable picks, mode and cap. Local autosave works before authentication. Public prices are real sourced discovery data, clearly indicative—not an invented executable Combo price. Do not silently change a statistic, threshold, fixture or winning condition to fit available markets.
+- **Save / Lock In boundary:** prompt Privy only when the guest explicitly requests owned Save or Lock In, retaining the exact guest slip. Funding/identity checks happen in that context only when required; no funding modal or KYC wall at take entry. Saving, login and funding are never bet authorization. This is the target UX contract; current client gating/drawer refinements belong to the platform integration step.
 - **Review:** exact selections and settlement mode, stake, total trading debit, explicit fees and the actual quoted return including stake. Show fresh terms after interruptions.
 - **Place:** user authorizes the specific bet and bounded amount. Login, verification and funding happen in context. A chat message alone is not spending consent.
 - **My Bets:** actual pending/filled/failed states, position value, available cash-out and settled results. Submission is not a fill; timeout is not proof of failure.
@@ -51,6 +52,8 @@ Singles/Baskets exit through sales of owned CLOB units; Combos through SELL RFQ 
 Bank/card off-ramp and external-wallet transfer are different routes. Integrate only verified destinations/providers, including required identity checks, asset conversion, fees and status tracking. Do not present an external-wallet transfer as a working bank withdrawal.
 
 Attach the registered bytes32 Builder Code to supported signed orders and use the endpoint-specific documented account/builder authentication. Disclose actual builder/platform fees and all-in quote terms. Maker pricing is included in the quote; show a numeric spread only when a defensible comparable reference exists, otherwise label it unavailable rather than invent a fee.
+
+**Architecture locked:** Expo → full Node API + durable Node worker → managed Postgres. Retain Privy, PostgreSQL locking and real money rails; no Cloudflare/Better Auth/D1/Superwall replacement. Implementation order is Node money-out → purchase → uncertainty, then native/web hooks, then dependency remediation and connected E2E.
 
 **Hosting:** London/Toronto are requested regions, not approved placement routes. Both appear in current venue restrictions. Use a provider-permitted deployment with actual customer/operator eligibility enforcement; never mask eligibility through the proxy. See [the provider audit](PROVIDER-AUDIT.md).
 

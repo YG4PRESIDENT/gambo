@@ -8,6 +8,10 @@ Start Pi in this repository (`cd ~/Projects/gambo && pi`), grant project trust a
 
 `/go` is a prompt-driven, **bounded in-session implement/check/commit/push loop**, default three checkpoints, maximum five. It is not an unattended daemon, timer or separate process. It stops at the bound, interruption, or when only owner/provider blockers remain. It does not grant spending, deployment, signup, remote-SQL or money authority.
 
+## Locked implementation order
+
+**Option A: Expo → full Node API + durable Node worker → managed Postgres.** Keep Privy/SQL locks/real rails; no edge-runtime/vendor rewrite. Guest take/market parsing and slip customization precede identity. Owned Save/Lock In gates login; explicit funding is contextual, never purchase consent. Work in order: **Node money-out → live purchase → uncertain submission**, then native/web hooks, then dependency security/connected E2E. [Node slice status](implementation/NODE-FINANCIAL-ADAPTERS.md).
+
 ## Queue
 
 | ID | Status | Connected outcome / acceptance |
@@ -19,8 +23,8 @@ Start Pi in this repository (`cd ~/Projects/gambo && pi`), grant project trust a
 | W05 | BLOCKED: owner setup | Hosted Privy identity + Supabase draft/link acceptance. See [the two immediate setup actions](setup/FOUNDER-NEXT.md). No remote SQL without approval. |
 | W06 | BLOCKED: provider facts/access | Reviewed type-3 deployment/approvals/L2 executor, actual OPEN policy and authoritative quote/fee/depth factories. Default financial routes remain disabled; a flag is not approval. |
 | W07 | BLOCKED: provider/spend approval | Connect the constrained AI adapter/model after use-case and API spend approval. Manual exact-term clarification remains usable meanwhile. |
-| W08 | BLOCKED: approved money routes | Actual redemption, supported money-out and then deposits/conversion, venue observers and scheduled reconciliation. SELL, Basket execution and confirmed spendable funds need their actual purpose-specific integrations. |
-| W09 | TRIAGE + BOUNDED BROWSER DONE; full builds/device still BLOCKED | Fresh audit confirms 36 vulnerable package entries (23 high / 13 moderate); engineering remediation is still a release blocker, not a founder-account task. Current 8 desktop/mobile-web flows pass against local Metro without a Next build; native storage/restart captured using a reused simulator shell. Disk fluctuates around 4–6 GiB; free 15–20 GiB before full builds. Verify existing physical profiles; no membership purchase/provisioning update. Android tooling remains incomplete. |
+| W08 | NODE MONEY-OUT IN PROGRESS; provider acceptance blocked | Actual SDK amount-bounded redemption/personal-owner collateral transfer, exact batch signing, wallet-wide SQL claims, sticky unknowns and conservative receipt adapter implemented. Default HTTP execution remains closed without trusted route/sponsorship/finality policy. Not a bank payout; collateral-return execution, hosted reconciliation, SELL and deposits/conversion remain unfinished. See Node slice status. |
+| W09 | TRIAGE + BOUNDED BROWSER DONE; full builds/device still BLOCKED | Fresh audit confirms 36 vulnerable package entries (23 high / 13 moderate); engineering remediation is still a release blocker, not a founder-account task. Current 8 desktop/mobile-web flows pass against local Metro without a Next build; native storage/restart captured using a reused simulator shell. Latest checkpoint: 13 GiB disk free and about 12 GiB swap used; recheck resources, serialize work and free adequate build headroom before full builds. Verify existing physical profiles; no membership purchase/provisioning update. Android tooling remains incomplete. |
 
 ## Checkpoint rules
 
