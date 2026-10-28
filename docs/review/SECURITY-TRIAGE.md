@@ -1,6 +1,6 @@
-# Dependency security — audit clean
+# Dependency security — 7 low, 0 moderate/high/critical
 
-**Current fresh `npm audit`: 0 vulnerabilities (0 high/moderate/critical).** The previous checkpoint had 25 high propagated Zod-dependent entries; those are now remediated, not waived. Earlier snapshots of 35/36 entries remain historical evidence, not the current result.
+**Fresh 2026-10-28 `npm audit`: 7 low entries, 0 moderate/high/critical.** These propagate one newly reported `deepmerge` advisory through Expo configuration dependencies. The earlier `7da1e86` audit was genuinely clean; no dependencies were added or changed by the Supertake/Squad work. The former 25 high Zod-dependent entries remain remediated, not waived.
 
 ## Installed resolutions
 
@@ -22,8 +22,16 @@ This is a reviewed dependency override across old declared constraints, not a cl
 
 The override did not use `--force`, `--legacy-peer-deps`, audit suppression, renamed/copied vulnerable packages, or disruptive Expo 58→54 / Privy backwards-major solver recommendations. Existing ws/forge/uuid/decoder fixes remain in place.
 
+## New low-severity advisory — no patched upstream release
+
+**GHSA-gcqx-w48m-w2h4**: `deepmerge` 4.2.0–4.3.1 `mergeObject()` can poison prototypes of returned objects. The locked path is `deepmerge@4.3.1` → `@expo/config`, propagated through Expo CLI/Metro/prebuild/local-build-cache/Expo, producing 7 audit entries for one underlying advisory. This is not a new Zod regression.
+
+Registry inspection confirms latest `deepmerge` is still 4.3.1 and 4.3.2 is unavailable. npm proposes a disruptive Expo 58→51 downgrade, not a compatible patched deepmerge release. No forced downgrade, vulnerable-version relabel, audit suppression or unreviewed patch was applied. Treat project/Expo configuration inputs as trusted code; do not merge untrusted downloaded configuration. This path through configuration tooling is not a proof of universal unreachability. Revisit the upstream fix and run consumer/Expo/native checks before accepting a dependency change.
+
+Evidence: `/tmp/gambo-squads-final-audit.json` (nonzero audit exit retained). The current result must not be described as 0 vulnerabilities.
+
 ## Verification / release boundary
 
-**147 source/SDK/cryptographic/PostgreSQL checks; 8 complete local Sandbox journeys, 12 non-sandbox Expo regressions and 14 production-backed legacy regressions; backend/native/web types, lint, Expo compatibility, Next production build and iOS/Android/web JS/Hermes exports pass.** Sandbox uses actual local SQL and sandbox-domain signatures, not real financial provider acceptance. [Exact checkpoint scope](../implementation/CONSUMER-SANDBOX.md).
+**154 source/SDK/cryptographic/PostgreSQL checks; 14 complete local Sandbox journeys, 12 non-sandbox Expo regressions and 14 production-backed legacy regressions; backend/native/web types, lint, Expo compatibility, Next production build and iOS/Android/web JS/Hermes exports pass.** Sandbox uses actual local SQL and sandbox-domain signatures, not real financial provider acceptance. [Exact checkpoint scope](../implementation/SUPERTAKE-SQUADS.md). The new local Room/Fuel/reference work adds no dependencies and does not activate live billing/trading; read-only Kalshi connectivity is not verified cross-venue equivalence.
 
-The audit blocker is resolved. Real-money readiness is not: current custom native binaries/physical devices, wallet setup executors, issuer ingestion, complete funding/accounting/off-ramp, hosted identity and venue/customer/deployment acceptance still need work. No public release, actual deposit/order/unwrap/withdrawal or new vendor agreement occurred.
+The previous high-severity dependency families are resolved; the new low advisory remains open. Real-money readiness is not established: current custom native binaries/physical devices, wallet setup executors, issuer ingestion, complete funding/accounting/off-ramp, hosted identity and venue/customer/deployment acceptance still need work. No public release, actual deposit/order/unwrap/withdrawal or new vendor agreement occurred.

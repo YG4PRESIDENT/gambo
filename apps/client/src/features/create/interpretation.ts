@@ -1,4 +1,6 @@
-import { draftInputSchema, legSchema, type Leg, type DraftInput } from '@gambo/core/bets';
+import { draftInputSchema, legSchema, legKey, type Leg, type DraftInput } from '@gambo/core/bets';
+import { formatUnits } from '@gambo/core/money';
+import type { Editor } from '../../state/slip-model';
 
 import type { InterpretationRequest } from '@gambo/core/interpretation';
 export type InterpretationAnswers = NonNullable<InterpretationRequest['answers']>;
@@ -7,6 +9,17 @@ type Clause = { id: string; sourceText: string; originalText: string; details: s
 /** Projection of Agent 05's DTO; the complete provider terms remain visible, never summarized away. */
 export type Interpretation = { status: 'resolved' | 'clarification' | 'unavailable' | 'disabled'; proposal: DraftInput | null;
   clauses: Clause[]; questions: string[]; message: string; coverage: string };
+/** A grounded proposal edits context only; it never grants Basket/spending consent. */
+export function resolvedInterpretationEditor(result: Interpretation): Pick<Editor, 'selections' | 'stake' | 'mode'> {
+  if (result.status !== 'resolved' || !result.proposal) throw new Error('Resolve the exact take before changing the slip.');
+  const proposal = result.proposal, weights = proposal.mode === 'basket' ? proposal.weightsBps : [];
+  const selections = proposal.legs.map((leg, i) => {
+    const candidate = result.clauses.flatMap((clause) => clause.candidates).find((c) => c.selectable && c.leg && legKey(c.leg) === legKey(leg));
+    if (!candidate) throw new Error('Exact proposal terms are missing. No selections changed.');
+    return { leg, label: candidate.exactTerms, weight: String(weights[i] ?? 0) };
+  });
+  return { selections, mode: proposal.mode, stake: formatUnits(BigInt(proposal.budgetUnits)) };
+}
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Interpretation response is unsupported.');
   return value as Record<string, unknown>;

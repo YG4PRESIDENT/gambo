@@ -3,18 +3,26 @@ import { AppState, Modal, Pressable, Text, View } from 'react-native';
 import { hashMessage } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { sandboxAccountSchema, sandboxQuoteSchema, sandboxReceiptSchema, type SandboxAccount, type SandboxQuote, type SandboxQuoteRequest, type SandboxReceipt } from '@gambo/core/sandbox';
-import { apiV1Request } from '../api';
+import { apiBase, apiV1Request } from '../api';
+import { z } from '@gambo/core/validation';
+import { squadRoomSchema, type SquadRoom } from '@gambo/core/squads';
 import { ActionButton } from '../components/ActionButton';
 import { readSandboxStorage, writeSandboxStorage } from '../storage/sandbox';
 
-type LocalSession = { privateKey?: `0x${string}`; token?: string; source?: 'live' | 'practice'; pending?: { id: string; phase: 'signing' | 'submitting' } | null };
+const localSessionSchema = z.object({ privateKey: z.string().regex(/^0x[0-9a-f]{64}$/i).transform((v) => v as `0x${string}`).optional(),
+  token: z.string().min(1).max(8192).optional(), source: z.enum(['live', 'practice']).optional(),
+  pending: z.object({ id: z.uuid(), phase: z.enum(['signing', 'submitting']) }).strict().nullable().optional(),
+  pendingAnalysis: z.object({ id: z.uuid(), fingerprint: z.string().regex(/^0x[0-9a-f]{64}$/) }).strict().nullable().optional(),
+}).strict();
+type LocalSession = z.infer<typeof localSessionSchema>;
 type ContextValue = { enabled: boolean; ready: boolean; authenticated: boolean; account: SandboxAccount | null; pending: LocalSession['pending'];
   source: 'live' | 'practice'; setSource(source: 'live' | 'practice'): void; openLogin(): void; signOut(): Promise<void>; refresh(): Promise<void>;
   quote(request: SandboxQuoteRequest): Promise<{ quote: SandboxQuote; matchesPreview: boolean }>; execute(quote: SandboxQuote): Promise<SandboxReceipt>;
-  cancelPending(): Promise<void>; error: string };
+  cancelPending(): Promise<void>; request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T>;
+  streamRoom(id: string, signal: AbortSignal, onRoom: (room: SquadRoom) => void): Promise<void>; error: string };
 const enabled = process.env.EXPO_PUBLIC_SANDBOX_EXECUTION_MODE === 'true';
 const unavailable = async (): Promise<never> => { throw new Error('The sandbox is not active.'); };
-const Context = createContext<ContextValue>({ enabled, ready: false, authenticated: false, account: null, pending: null, source: 'live', setSource() {}, openLogin() {}, signOut: unavailable, refresh: unavailable, quote: unavailable, execute: unavailable, cancelPending: unavailable, error: '' });
+const Context = createContext<ContextValue>({ enabled, ready: false, authenticated: false, account: null, pending: null, source: 'live', setSource() {}, openLogin() {}, signOut: unavailable, refresh: unavailable, quote: unavailable, execute: unavailable, cancelPending: unavailable, request: unavailable, streamRoom: unavailable, error: '' });
 export const useSandbox = () => useContext(Context);
 export function SandboxProvider({ children }: { children: ReactNode }) {
   const session = useRef<LocalSession>({});
@@ -35,7 +43,9 @@ export function SandboxProvider({ children }: { children: ReactNode }) {
     const value = await apiV1Request<{ account: unknown }>('/api/v1/sandbox/state', { token });
     if (session.current.token !== token) return;
     const next = sandboxAccountSchema.parse(value.account);
+    if (!session.current.privateKey || privateKeyToAccount(session.current.privateKey).address.toLowerCase() !== next.owner.toLowerCase()) throw new Error('Original practice account changed.');
     setAccount(next);
+    if (session.current.pendingAnalysis && next.fuelActions.some((action) => action.id === session.current.pendingAnalysis!.id)) await save({ pendingAnalysis: null });
     const original = session.current.pending;
     if (original && next.receipts.some((receipt) => receipt.id === original.id)) { await save({ pending: null }); setPending(null); }
   }, [save]);
@@ -46,8 +56,7 @@ export function SandboxProvider({ children }: { children: ReactNode }) {
       try {
         await apiV1Request('/api/v1/sandbox/config');
         const bytes = await readSandboxStorage();
-        const stored = bytes ? JSON.parse(bytes) as LocalSession : {};
-        if (stored.privateKey && !/^0x[0-9a-f]{64}$/i.test(stored.privateKey)) throw new Error('Practice sign-in needs recovery.');
+        const stored = bytes ? localSessionSchema.parse(JSON.parse(bytes)) : {};
         session.current = stored;
         if (active) { changeSource(stored.source === 'practice' ? 'practice' : 'live'); setPending(stored.pending ?? null); }
         if (stored.token) { try { await refresh(); } catch { session.current.token = undefined; } }
@@ -99,6 +108,47 @@ export function SandboxProvider({ children }: { children: ReactNode }) {
       setAccount(next); await save({ pending: null }); setPending(null); return receipt;
     } finally { executing.current = false; }
   }
+  async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+    if (!/^[a-zA-Z0-9/-]+$/.test(path) || path.includes('..')) throw new Error('Invalid sandbox action.');
+    const token = session.current.token;
+    if (path === 'fuel' && body && typeof body === 'object' && 'id' in body) {
+      const { id, ...input } = body;
+      const fingerprint = hashMessage(JSON.stringify(input)), original = session.current.pendingAnalysis;
+      if (original && original.fingerprint !== fingerprint) throw new Error('Recover the original analysis before changing its inputs.');
+      const operationId = original?.id ?? String(id);
+      await save({ pendingAnalysis: { id: operationId, fingerprint } });
+      body = { id: operationId, ...input };
+    }
+    const result = await apiV1Request<T>(`/api/v1/sandbox/${path}`, { token, ...(body === undefined ? {} : { body }), signal });
+    if (session.current.token !== token) throw new Error('Your account changed. Refresh the original view.');
+    if (result && typeof result === 'object' && 'account' in result) {
+      const next = sandboxAccountSchema.parse(result.account);
+      if (!session.current.privateKey || privateKeyToAccount(session.current.privateKey).address.toLowerCase() !== next.owner.toLowerCase()) throw new Error('Original account changed.');
+      setAccount(next);
+      if (path === 'fuel' && session.current.pendingAnalysis && next.fuelActions.some((a) => a.id === session.current.pendingAnalysis!.id)) await save({ pendingAnalysis: null });
+    }
+    return result;
+  }
+  async function streamRoom(id: string, signal: AbortSignal, onRoom: (room: SquadRoom) => void) {
+    if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Invalid room ID.');
+    const token = session.current.token;
+    const response = await fetch(`${apiBase()}/api/v1/sandbox/rooms/${id}/stream`, { redirect: 'error', signal, headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!response.ok || !response.body) throw new Error('Room stream unavailable.');
+    const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = '';
+    try {
+      while (!signal.aborted && session.current.token === token) {
+        const { done, value } = await reader.read(); if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        if (buffer.length > 1000000) throw new Error('Room stream exceeds safe bounds.');
+        let end;
+        while ((end = buffer.indexOf('\n\n')) >= 0) {
+          const frame = buffer.slice(0, end); buffer = buffer.slice(end + 2);
+          const data = frame.split('\n').find((line) => line.startsWith('data: '));
+          if (data && !signal.aborted && session.current.token === token) onRoom(squadRoomSchema.parse(JSON.parse(data.slice(6))));
+        }
+      }
+    } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
+  }
   async function cancelPending() {
     const original = session.current.pending, token = session.current.token;
     if (!original || !token || executing.current) return;
@@ -108,7 +158,7 @@ export function SandboxProvider({ children }: { children: ReactNode }) {
   const value: ContextValue = { enabled, ready, authenticated: !!account, account, pending, source, error,
     setSource(next) { changeSource(next); void save({ source: next }).catch(() => setError('Could not save market preference.')); },
     openLogin() { setError(''); setLoginVisible(true); }, async signOut() { if (session.current.pending) throw new Error('Check the pending order first.'); await save({ token: undefined }); setAccount(null); },
-    quote, execute, refresh, cancelPending };
+    quote, execute, refresh, cancelPending, request, streamRoom };
   return <Context.Provider value={value}>{children}
     <Modal visible={enabled && loginVisible} transparent animationType="none" onRequestClose={() => { if (!busy) setLoginVisible(false); }}>
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#071b18aa', padding: 24 }}><View style={{ width: '100%', maxWidth: 420, padding: 28, gap: 18, borderRadius: 24, backgroundColor: '#fff' }}>

@@ -22,7 +22,23 @@ export function practiceCatalog(now = Date.now()): PracticeCatalog {
         conditionId: null, groupTitle: null, line: null, clobStatus: 'open', comboStatus: 'enabled', outcomes: [
           { index: 0, label: a, clobTokenId: null, comboPositionId: null, referencePrice: probability },
           { index: 1, label: b, clobTokenId: null, comboPositionId: null, referencePrice: String((100 - Math.round(Number(probability) * 100)) / 100) },
-        ] }], });
+        ] }, ...(index === 0 ? [
+          { id: String(992000000000), eventId: id, question: 'Bo Nix: 2+ passing touchdowns', slug: 'practice-nix-2-pass-td', marketType: 'player_prop',
+            rules: 'Practice fixture. YES if Bo Nix records at least 2 passing touchdowns in this exact game, including overtime. Rushing touchdowns do not count.', conditionId: null,
+            groupTitle: 'Passing touchdowns', line: '2', clobStatus: 'open', comboStatus: 'enabled', outcomes: [
+              { index: 0, label: 'Yes · 2+ passing TDs', clobTokenId: null, comboPositionId: null, referencePrice: '0.44' },
+              { index: 1, label: 'No · fewer than 2 passing TDs', clobTokenId: null, comboPositionId: null, referencePrice: '0.56' }] },
+          { id: String(993000000000), eventId: id, question: 'Kansas City Chiefs team total: under 20 points', slug: 'practice-chiefs-under-20', marketType: 'team_total',
+            rules: 'Practice fixture. YES if Kansas City scores fewer than 20 points in this exact game, including overtime. This is opponent team total, not game total.', conditionId: null,
+            groupTitle: 'Chiefs points', line: '20', clobStatus: 'open', comboStatus: 'enabled', outcomes: [
+              { index: 0, label: 'Yes · Chiefs under 20', clobTokenId: null, comboPositionId: null, referencePrice: '0.39' },
+              { index: 1, label: 'No · Chiefs 20 or more', clobTokenId: null, comboPositionId: null, referencePrice: '0.61' }] },
+          { id: String(994000000000), eventId: id, question: 'Broncos vs Chiefs game total: under 41.5 points', slug: 'practice-game-under-41-5', marketType: 'total',
+            rules: 'Practice fixture. YES if combined points are below 41.5, including overtime. A different winning condition from either team total.', conditionId: null,
+            groupTitle: 'Combined points', line: '41.5', clobStatus: 'open', comboStatus: 'enabled', outcomes: [
+              { index: 0, label: 'Yes · game under 41.5', clobTokenId: null, comboPositionId: null, referencePrice: '0.52' },
+              { index: 1, label: 'No · game over 41.5', clobTokenId: null, comboPositionId: null, referencePrice: '0.48' }] },
+        ] : [])], });
   });
   return { source: 'sandbox-fixture', priceKind: 'indicative', fetchedAt: new Date(now).toISOString(), coverage: { eventEndDateMin: new Date(now).toISOString() },
     events, unavailableCompetitions: [], truncatedCompetitions: [] };

@@ -2,12 +2,13 @@ import { draftInputSchema, draftRevisionSchema, legSchema, type DraftInput, type
 import { formatUnits, parseUnits } from '@gambo/core/money';
 import { executionOperationSchema, terminalAcknowledgementSchema, type TerminalAcknowledgement } from '@gambo/core/operations';
 import { z } from '@gambo/core/validation';
+import { squadBindingSchema, type SquadBinding } from '@gambo/core/squads';
 
 export type Selection = { leg: Leg; label: string; weight: string };
 export type Editor = { text: string; stake: string; mode: 'single' | 'combo' | 'basket'; selections: Selection[]; basketConsent: boolean };
 export type SavedSlip = { schema: 1; editor: Editor; revisions: DraftRevision[]; synced: { ownerId: string; revision: number; canonical: DraftRevision } | null;
   pending: { quoteId: string; challengeId: string; draftRevisionId: string; startedAt: string } | null;
-  terminal?: TerminalAcknowledgement | null };
+  terminal?: TerminalAcknowledgement | null; squad?: SquadBinding | null };
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 export function decodeSlip(raw: string): SavedSlip {
   const value = JSON.parse(raw) as SavedSlip;
@@ -34,12 +35,12 @@ export function decodeSlip(raw: string): SavedSlip {
   if (terminal && (value.pending || !value.synced || terminal.ownerId !== value.synced.ownerId
     || !revisions.some((revision) => revision.id === terminal.draftRevisionId))) throw new Error('Saved terminal acknowledgement is invalid.');
   // Restore returns an explicit allowlist: no persisted quote, signature or consent is accepted.
-  return { schema: 1, terminal, editor: { text: editor.text, stake: editor.stake, mode: editor.mode, selections: editor.selections.map((selection) => ({ leg: legSchema.parse(selection.leg), label: selection.label, weight: selection.weight })), basketConsent: false }, revisions, synced: value.synced ?? null, pending: value.pending ?? null };
+  return { schema: 1, terminal, squad: value.squad ? squadBindingSchema.parse(value.squad) : null, editor: { text: editor.text, stake: editor.stake, mode: editor.mode, selections: editor.selections.map((selection) => ({ leg: legSchema.parse(selection.leg), label: selection.label, weight: selection.weight })), basketConsent: false }, revisions, synced: value.synced ?? null, pending: value.pending ?? null };
 }
 export function blankSlip(current: SavedSlip): SavedSlip {
   if (current.pending) throw new Error('An operation still needs reconciliation. Starting over cannot erase it.');
   return { schema: 1, editor: { text: '', stake: '20', mode: 'single', selections: [], basketConsent: false },
-    revisions: [], synced: null, pending: null, terminal: null };
+    revisions: [], synced: null, pending: null, terminal: null, squad: null };
 }
 
 export const ownedHistorySchema = z.object({
@@ -56,6 +57,11 @@ export function restoredOwnedSlip(raw: unknown, selections: Selection[]): SavedS
     editor: { text: latest.input.text, stake: formatUnits(BigInt(latest.input.budgetUnits)), mode: latest.input.mode,
       selections, basketConsent: false }, revisions: history.revisions,
     synced: { ownerId: latest.ownerId, revision: latest.revision, canonical: latest }, pending: null, terminal: null }));
+}
+
+export function editedSlipEditor(current: SavedSlip, patch: Partial<Editor>): Editor {
+  if (current.squad && (patch.selections !== undefined || patch.mode !== undefined)) throw new Error('Detach the Squad slip before changing its locked picks or mode. Your stake is personal.');
+  return { ...current.editor, ...patch, basketConsent: patch.basketConsent ?? (!!current.squad && current.editor.basketConsent) };
 }
 
 export function editorInput(editor: Editor): DraftInput {

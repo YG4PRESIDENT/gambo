@@ -1,5 +1,7 @@
 # Consumer slip + local execution sandbox
 
+> Historical checkpoint `7da1e86`. The later [Supertake/Squad checkpoint](SUPERTAKE-SQUADS.md) supersedes its two-column UI, missing Sandbox Baskets/Rooms and test counts. The live financial boundaries below remain in force.
+
 ## Run
 
 ```sh

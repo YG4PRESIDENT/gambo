@@ -9,7 +9,7 @@ import { useSandbox } from './SandboxProvider';
 import { SandboxActionSheet } from './SandboxActionSheet';
 
 type Action = Exclude<SandboxQuoteRequest, { kind: 'buy' }>;
-const labels = { buy: 'Bet placed', sell: 'Cashed out', redeem: 'Settled / redeemed', add_funds: 'Funds added', withdraw: 'Withdrawal' };
+const labels = { buy: 'Bet placed', sell: 'Cashed out', redeem: 'Settled / redeemed', add_funds: 'Funds added', withdraw: 'Withdrawal', fuel_topup: 'Fuel top-up' };
 export function SandboxAccountScreen() {
   const sandbox = useSandbox();
   const [action, setAction] = useState<Action | null>(null), [error, setError] = useState('');
@@ -23,7 +23,7 @@ export function SandboxAccountScreen() {
       <Link href="/bets" style={{ fontWeight: '700', fontSize: 15, color: '#087f50' }}>My Bets ↗</Link>
       <Text style={{ fontSize: 21, fontWeight: '800', color: '#173c2e' }}>Recent activity</Text>
       {sandbox.account!.receipts.length === 0 ? <Text style={{ color: '#829078' }}>Your practice bankroll is ready. Back your first take.</Text> : null}
-      {[...sandbox.account!.receipts].reverse().slice(0, 30).map((receipt) => <View key={receipt.id} style={{ padding: 17, borderRadius: 15, backgroundColor: '#fff', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><View style={{ gap: 6 }}><Text style={{ color: '#173c2e', fontWeight: '700' }}>{labels[receipt.kind]}</Text><Text style={{ fontSize: 11, color: '#91a087' }}>{new Date(receipt.createdAt).toLocaleString()} · Sandbox</Text></View><Text style={{ fontSize: 18, fontWeight: '800', color: '#087f50' }}>{receipt.kind === 'buy' || receipt.kind === 'withdraw' ? '-' : '+'}{dollars(receipt.kind === 'buy' || receipt.kind === 'withdraw' ? receipt.amountUnits : receipt.resultUnits)}</Text></View>)}
+      {[...sandbox.account!.receipts].reverse().slice(0, 30).map((receipt) => <View key={receipt.id} style={{ padding: 17, borderRadius: 15, backgroundColor: '#fff', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><View style={{ gap: 6 }}><Text style={{ color: '#173c2e', fontWeight: '700' }}>{labels[receipt.kind]}</Text><Text style={{ fontSize: 11, color: '#91a087' }}>{new Date(receipt.createdAt).toLocaleString()} · Sandbox</Text></View><Text style={{ fontSize: 18, fontWeight: '800', color: '#087f50' }}>{receipt.kind === 'buy' || receipt.kind === 'withdraw' || receipt.kind === 'fuel_topup' ? '-' : '+'}{dollars(receipt.kind === 'buy' || receipt.kind === 'withdraw' || receipt.kind === 'fuel_topup' ? receipt.amountUnits : receipt.resultUnits)}</Text></View>)}
       <ActionButton title="Refresh balance" secondary onPress={() => void sandbox.refresh().catch((cause) => setError(consumerMessage(cause)))} />
       <ActionButton title="Sign out" secondary onPress={() => void sandbox.signOut().catch((cause) => setError(consumerMessage(cause)))} />
     </>}

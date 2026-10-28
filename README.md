@@ -6,7 +6,7 @@ Product: [PRD](docs/PRD.md) · [Actual screenshots + terminal flows](docs/review
 
 ## Actual implementation
 
-- **`apps/client/`**: React Native + Expo 58 + Expo Router for iOS, Android and React Native Web—not a WebView. Consumer Create uses dollar stakes/chips, silent draft autosave, exact picks, one identity/Lock In CTA, estimated returns and collapsed fees. BUY, SELL and wallet-batch reviews retain separate signing and original-operation recovery. [Current consumer/sandbox scope](docs/implementation/CONSUMER-SANDBOX.md).
+- **`apps/client/`**: React Native + Expo 58 + Expo Router for iOS, Android and React Native Web—not a WebView. The conversational Supertake studio uses exact-match co-pilot cards, quick prompts, a persistent bottom Slip Drawer, probability-weighted independent Baskets and one explicit Lock In CTA. BUY, SELL and wallet-batch reviews retain separate signing and original-operation recovery. [Current Supertake/Squad scope](docs/implementation/SUPERTAKE-SQUADS.md).
 - **`packages/core/`**: shared money, markets, immutable drafts, quote guards and reviewed signing contracts. UUID/clock injection supports native runtimes. The package owns Zod 4; application code imports `@gambo/core/validation`. All installed Zod paths now resolve 4.6.7 after a tested override migration.
 - **Next.js at the repository root**: shared API and legacy read/share web UI. `/api/catalog` reads bounded NFL/CFB/NBA inventory, explicitly indicative rather than executable pricing.
 - **Signing bridge**: backend-only `@polymarket/client@0.14.0` prepares type-3 EIP-712 JSON. Platform adapters sign the reviewed challenge only on “Lock In”; the server verifies the owner signature and atomically claims submission. CLOB uses the SDK; Combo acceptance preserves the original nonce/raw body and attaches server-side account/builder authentication. Unknown outcomes are never automatically rebought.
@@ -23,11 +23,13 @@ Current JavaScript was exercised in an existing custom iOS simulator development
 
 **The full real-money Solo journey is not complete.** Node quotes/submissions/SELL/wallet actions and leased observers are source-wired. Missing engineering includes wallet provisioning/approvals/L2 executors, trusted policy/fee ingestion, complete portfolio/basis/redemption scope, funding/conversion operation handling, actual destination/unwrap acceptance, client off-ramp and Basket aggregate execution. Privy/provider configuration, managed hosting and actual financial/device acceptance also remain absent. The wallet-action journal now also supports exact approved recipient USDC.e unwraps through the documented Polygon CollateralOfframp; official SDK/ABI/SQL tests pass, but no live unwrap was performed. No vendor approvals, public deployment or store submission were created; deposits and live execution stay gated.
 
-Current checks: **147 source/SDK/cryptographic/PostgreSQL checks**, **8 complete local sandbox browser journeys**, **12 non-sandbox Expo browser regressions**, **14 production-backed legacy browser regressions**, backend/native/web types, lint, Expo compatibility check, Next production build and iOS/Android/web JS/Hermes exports pass. Protocol provider facts remain fixtures, not live financial/device acceptance. All [11 specialist handoffs](docs/PARALLEL-STATUS.md) remain integrated.
+Current checks: **154 source/SDK/cryptographic/PostgreSQL checks**, **14 complete local sandbox browser journeys**, **12 non-sandbox Expo browser regressions**, **14 production-backed legacy browser regressions**, backend/native/web types, lint, Expo compatibility check, Next production build and iOS/Android/web JS/Hermes exports pass. Protocol provider facts remain fixtures, not live financial/device acceptance. All [11 specialist handoffs](docs/PARALLEL-STATUS.md) remain integrated.
+
+**Local Squad Rooms are now implemented:** versioned co-drafts, creator lock, durable SSE receipts, exact Tail / legwise Fade, per-member model P&L and independent cash-out. The requested three-user journey passes on desktop/mobile web using separate authenticated browser contexts and actual local SQL. SSR room share metadata/PNG, local Fuel credits/top-ups and virtual fee telemetry are included. Kalshi public v2 is read-only; no same-settlement pairs are yet approved, so demo edges are explicitly model-labeled. This is not live-money multiplayer, paid-model/store-billing or public iMessage acceptance. [Detailed scope](docs/implementation/SUPERTAKE-SQUADS.md).
 
 Trading defaults off. The legacy `/api/execute` stays `409 LIVE_TRADING_NOT_CONNECTED`; new signing endpoints require a trusted action-specific assessment adapter, not a legal-clearance flag or guessed geo headers. London/Toronto are not configured as access workarounds.
 
-`feat/solo-recovery` retains owned history, explicit blanking/terminal acknowledgement, unused revocation and draft/wallet-wide exclusion. Client money-out references now persist before signing and cannot auto-reset/replay. All five advisory families are now remediated, including a reviewed Zod 4.6.7 override: **npm audit reports 0 vulnerabilities**. [Security evidence](docs/review/SECURITY-TRIAGE.md). Native SDK patches require a rebuilt custom client and physical acceptance. Serialize heavy work on this 8 GiB Mac. Stable `main` is not silently promoted.
+`feat/solo-recovery` retains owned history, explicit blanking/terminal acknowledgement, unused revocation and draft/wallet-wide exclusion. Client money-out references now persist before signing and cannot auto-reset/replay. All five advisory families are now remediated, including a reviewed Zod 4.6.7 override: the fresh audit now reports **7 low, 0 moderate/high/critical** from a newly reported Expo `deepmerge` advisory with no patched upstream release. The preceding checkpoint's 0-vulnerability result is historical, not waived or suppressed. [Security evidence](docs/review/SECURITY-TRIAGE.md). Native SDK patches require a rebuilt custom client and physical acceptance. Serialize heavy work on this 8 GiB Mac. Stable `main` is not silently promoted.
 
 ## Run locally
 
@@ -37,7 +39,7 @@ One terminal on this ARM Mac, using the installed PostgreSQL 17 and an automatic
 cd ~/Projects/gambo && npm run solo:local
 ```
 
-**Open http://localhost:8081.** This starts the Node API on `127.0.0.1:3010`, actual local Postgres, a checksum-verified local REST adapter and an explicitly requested read-only reconciliation worker. All 15 local financial migrations are verified; no live customers, policy approvals or real balances are seeded. **The requested isolated Sandbox defaults on:** local practice accounts start with virtual $1,000 and support signed buys, cash-out/settlement, top-ups and recipient withdrawals. Real credentials/financial tables are separate. Server secrets never pass to Metro. This is not hosted setup or live financial activation. `npm run solo:stop` stops the owned stack without deleting its database. [Sandbox controls, actual unwrap adapter and verification](docs/implementation/CONSUMER-SANDBOX.md).
+**Open http://localhost:8081.** This starts the Node API on `127.0.0.1:3010`, actual local Postgres, a checksum-verified local REST adapter and an explicitly requested read-only reconciliation worker. All 15 local financial migrations are verified; no live customers, policy approvals or real balances are seeded. **The requested isolated Sandbox defaults on:** local practice accounts start with virtual $1,000 and support signed buys, cash-out/settlement, top-ups and recipient withdrawals. Real credentials/financial tables are separate. Server secrets never pass to Metro. This is not hosted setup or live financial activation. `npm run solo:stop` stops the owned stack without deleting its database. [Current Studio/Squad controls and verification](docs/implementation/SUPERTAKE-SQUADS.md) · [earlier unwrap checkpoint](docs/implementation/CONSUMER-SANDBOX.md).
 
 For separately managed services, use **Node 24 LTS** (`.nvmrc`), then:
 
@@ -68,7 +70,7 @@ npm run lint
 npm test
 npm run test:e2e                # legacy Next compatibility
 npm run test:e2e:client         # non-sandbox Expo desktop/mobile web
-npm run test:e2e:sandbox        # complete virtual flow; solo:local must be running
+npm run test:e2e:sandbox        # Solo + three-user Squad/Fuel flows; solo:local must run
 npm run export:client           # iOS/Android/web JS artifacts, not store binaries
 npm run build                  # Next production build
 ```

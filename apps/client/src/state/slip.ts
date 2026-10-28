@@ -1,11 +1,12 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import * as Crypto from 'expo-crypto';
 import { createDraft, reviseDraft, draftRevisionSchema, assertQuoteMatchesDraft, type DraftRevision, type BuyQuote } from '@gambo/core/bets';
-import { blankSlip, decodeSlip, editorInput, restoredOwnedSlip, type Editor, type SavedSlip, type Selection } from './slip-model';
+import { blankSlip, decodeSlip, editedSlipEditor, editorInput, restoredOwnedSlip, type Editor, type SavedSlip, type Selection } from './slip-model';
 import { acknowledgeOperation } from '@gambo/core/operations';
 export type { Selection } from './slip-model';
 import { observeSlipChanges, readSlipBytes, writeSlipBytes } from '../storage/slip';
 import { apiV1Request } from '../api';
+import { squadBindingSchema, type SquadBinding } from '@gambo/core/squads';
 
 type Snapshot = SavedSlip & { ready: boolean; saving: boolean; error: string; version: number; contextEpoch: number; quote: BuyQuote | null };
 const emptyEditor = (): Editor => ({ text: '', stake: '20', mode: 'single', selections: [], basketConsent: false });
@@ -16,7 +17,7 @@ let writes: Promise<void> = Promise.resolve();
 let synchronizations: Promise<unknown> = Promise.resolve();
 let observing = false;
 function emit(next: Snapshot) { snapshot = next; listeners.forEach((listener) => listener()); }
-function persisted(state: Snapshot): SavedSlip { return { schema: 1, editor: state.editor, revisions: state.revisions, synced: state.synced, pending: state.pending, terminal: state.terminal ?? null }; }
+function persisted(state: Snapshot): SavedSlip { return { schema: 1, editor: state.editor, revisions: state.revisions, synced: state.synced, pending: state.pending, terminal: state.terminal ?? null, squad: state.squad ?? null }; }
 export async function hydrateSlip(): Promise<void> {
   if (hydration) return hydration;
   if (!observing) {
@@ -58,8 +59,17 @@ export function useSlip(): Snapshot {
 }
 export const getSlip = () => snapshot;
 export async function flushSlip(): Promise<void> { await writes; if (snapshot.error) throw new Error(snapshot.error); }
-export function editSlip(patch: Partial<Editor>): Promise<void> {
-  return commit({ editor: { ...snapshot.editor, ...patch, basketConsent: patch.basketConsent === true ? true : false } });
+export async function editSlip(patch: Partial<Editor>): Promise<void> {
+  return commit({ editor: editedSlipEditor(snapshot, patch) });
+}
+export async function loadSquadSlip(editor: Editor, squad: SquadBinding): Promise<void> {
+  await flushSlip();
+  if (snapshot.pending) throw new Error('Reconcile your original purchase first.');
+  await commit({ editor, squad: squadBindingSchema.parse(squad), revisions: [], synced: null, pending: null, terminal: null });
+}
+export async function detachSquadSlip(): Promise<void> {
+  if (snapshot.pending) throw new Error('Reconcile your original purchase first.');
+  await commit({ squad: null, revisions: [], synced: null, terminal: null });
 }
 export async function sealSlip(): Promise<DraftRevision> {
   await flushSlip();

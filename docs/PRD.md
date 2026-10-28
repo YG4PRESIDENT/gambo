@@ -1,6 +1,6 @@
 # Gambo — core product contract
 
-**v0.8 · Consumer dollar/autosave/CTA UI and isolated local Sandbox requested by founder; Option A, guest-first and Phase 1 → Phase 2 order unchanged.** Provider capabilities below distinguish documented mechanisms from unverified account access. Implementation tasks: [BUILD-PLAN.md](BUILD-PLAN.md).
+**v0.9 · Founder requested Supertake polish, Sharp Edge references, Fuel and Phase 2 Squad Room development in the local Sandbox. Option A, guest-first and independent personal custody remain locked; live Solo/launch acceptance is not established.** Provider capabilities below distinguish documented mechanisms from unverified account access. Implementation tasks: [BUILD-PLAN.md](BUILD-PLAN.md).
 
 ## 1. The product
 
@@ -79,12 +79,22 @@ Phase 1 builds the full solo journey on the universal React Native client for iO
 
 App Store/Google Play distribution needs developer accounts, business verification, accurate financial/gaming classification, applicable licenses/permissions and location/age controls. Native approval is not established by being non-custodial or building with Expo. Review the actual product with the stores/providers before promising availability. Do not disguise wagering behind a WebView or use store billing to fund real-money wagers.
 
-Fuel, richer social features, cross-venue comparison and advanced automation remain outside the immediate critical path. They do not confer trading authority or expand the core screen structure.
+The founder has now requested Fuel, read-only cross-venue comparison and Squad Room development alongside consumer polish. These may run in the separately labeled local Sandbox while real Solo/provider acceptance remains incomplete. They do not confer trading authority. Never promise a safe winning parlay, substitute a different statistic for liquidity without explicit acceptance, label modeled offline prices as Kalshi observations, or call legwise opposing Combos a whole-slip inverse.
 
 **Done means:** an eligible user can understand, fund and authorize a supported bet, receive a truthful execution result, manage the actual position and obtain available proceeds through a supported withdrawal route. Interruptions cannot create duplicate trades, misleading receipts or lost operation state.
 
 Implementation includes the Expo consumer client, shared financial models, platform adapters, actual local PostgreSQL, Node quote/submission/SELL/wallet-action/receipt/recovery code and an isolated complete virtual-money Sandbox. Trusted issuer/account/wallet setup, complete funding/accounting/off-ramp and actual hosted/device/financial acceptance remain unfinished. Historical simulator captures are not current native-binary acceptance. No public deployment, live order or money movement has been performed.
 
-## 7. Developer Sandbox
+## 7. Supertake and multiplayer acceptance boundaries
+
+The consumer surface is a conversational co-pilot/market matrix above a persistent collapsible Slip Drawer. Single, true all-hit Combo and independently settling Basket remain distinct; Basket presets change reviewed allocations, not settlement semantics. Market substitutions must remain explicit different-bet choices. Unsupported or ambiguous clauses cannot disappear.
+
+Kalshi is a read-only reference: use fixed-point dollar orderbook prices, exact reviewed fixture/stat/period/outcome/rule equivalence, fresh evidence and explicit fee/depth limitations. Offline/model comparisons must be labeled as simulations. A public API connection does not establish a valid cross-venue pair or executable arbitrage.
+
+A Squad Room has versioned member-owned picks, creator draft locking and independently reviewed/funded/signed positions. Every edit increments revision. Tail copies context only. Fade means exact legwise opposing binary outcomes, not the whole-Combo complement; mixed results may lose both. Only durable personal receipts may become trade cards. The Sweat Header aggregates views, never funds; one member’s exit cannot alter friends’ positions.
+
+Gambo Fuel is separate compute credit, not wager authority. Local development can simulate 5 initial Fuel and a separately signed $4.99 / 10-credit top-up using virtual funds. Real native digital-goods billing/provider acceptance remains independent from wagering deposits. Founder telemetry must distinguish modeled fees from actual verified captured revenue and currencies. The SDK’s registered bytes32 Builder Code must not be replaced by an invented EOA address. [Current detailed implementation and gaps](implementation/SUPERTAKE-SQUADS.md).
+
+## 8. Developer Sandbox
 
 Founder explicitly requested `SANDBOX_EXECUTION_MODE` in `solo:local` to exercise take/manual picks → reviewed signing/fill → My Bets → cash-out/settlement → funding/withdrawal without vendor setup. This mode must be visibly labeled **Sandbox / virtual dollars**, use separate local accounts/tables/auth/storage and chain-31337 signatures, and never consume live financial credentials or approvals. A practice account may start with $1,000; modeled prices, joint Combo returns, selected win/loss results and virtual receipts are not venue facts. Preserve durable operation identity and lost-ack recovery. Ordinary real-money mode retains all original permission/quote/signature/receipt boundaries; Sandbox does not satisfy Phase 1 financial completion.

@@ -1,10 +1,11 @@
-import { test as base, expect } from '@playwright/test';
+import { test as base, expect, type Page } from '@playwright/test';
 import { normalizeGammaEvent } from '../../src/lib/server/markets/gamma';
 import { rawEvent } from '../fixtures';
 import { snapshotDraft } from '@gambo/core/sharing';
 const test = base.extend<{ runtimeErrors: void }>({
   runtimeErrors: [async ({ page }, use) => {
     const errors: string[] = [];
+    await page.route('**/api/v1/reference*', (route) => route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: { ok: true, data: { feed: { available: false, count: 0, checkedAt: new Date().toISOString() }, reviewedPairs: 0 } } }));
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('console', (message) => {
       if (message.type() === 'error' && !/Failed to load resource: the server responded with a status of (404|503)/.test(message.text())) errors.push(message.text());
@@ -12,6 +13,10 @@ const test = base.extend<{ runtimeErrors: void }>({
     await use(); expect(errors, 'The universal client must not hide runtime/hook errors').toEqual([]);
   }, { auto: true }],
 });
+async function expandSlip(page: Page) {
+  const button = page.getByRole('button', { name: 'Expand slip drawer', exact: true });
+  if (await button.count()) await button.click();
+}
 // Test-only HTTP fixtures. Sandbox's separate suite exercises actual local SQL/signatures.
 const event = normalizeGammaEvent(rawEvent(), { competition: 'nfl', seriesId: '12185' })!;
 test('exact outcomes and custom dollar stakes autosave without manual Save or spending', async ({ page }) => {
@@ -21,21 +26,25 @@ test('exact outcomes and custom dollar stakes autosave without manual Save or sp
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Select a Market Above to Build Slip', exact: true })).toBeDisabled();
   await page.getByRole('link', { name: 'Or choose market outcomes yourself', exact: true }).click();
-  await page.getByRole('button', { name: 'Broncos vs. Chiefs: Broncos', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Pick your side.', exact: true })).toBeVisible();
+  await page.getByRole('heading', { name: 'Pick your side.', exact: true }).locator('..').getByRole('button', { name: 'Broncos vs. Chiefs: Broncos', exact: true }).click();
   await page.getByRole('button', { name: 'Review slip (1)', exact: true }).click();
   await expect(page.getByLabel('Your sports take')).toHaveValue('Manual selections (no written take).');
   await page.getByLabel('Your sports take').fill('Broncos win this game.');
   await page.getByRole('link', { name: 'Or choose market outcomes yourself', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Pick your side.', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Broncos vs. Chiefs: Chiefs', exact: true }).filter({ visible: true }).click();
+  await page.getByRole('heading', { name: 'Pick your side.', exact: true }).locator('..').getByRole('button', { name: 'Broncos vs. Chiefs: Chiefs', exact: true }).click();
   await page.getByRole('button', { name: 'Review slip (1)', exact: true }).click();
-  await expect(page.getByText('Broncos vs. Chiefs — Chiefs', { exact: true })).toBeVisible();
-  await expect(page.getByText('Broncos vs. Chiefs — Broncos', { exact: true })).toHaveCount(0);
+  await expandSlip(page);
+  await expect(page.getByText('Broncos vs. Chiefs — Chiefs', { exact: false })).toBeVisible();
+  await expect(page.getByText('Broncos vs. Chiefs — Broncos', { exact: false })).toHaveCount(0);
+  await expandSlip(page);
   await page.getByLabel('Stake ($)', { exact: true }).fill('30.000001');
   await expect.poll(() => page.evaluate(() => Object.values(localStorage).some((value) => value.includes('30.000001')))).toBe(true);
   await page.reload();
   await expect(page.getByLabel('Your sports take')).toHaveValue('Broncos win this game.');
-  await expect(page.getByLabel('Stake ($)', { exact: true })).toHaveValue('30.000001');
+  await expandSlip(page);
+  await expect(page.getByLabel('Stake ($)' , { exact: true })).toHaveValue('30.000001');
   await expect(page.getByRole('button', { name: /Save/ })).toHaveCount(0);
   await page.getByRole('link', { name: 'Your slips ↗', exact: true }).click();
   await page.getByRole('button', { name: 'Review starting a blank slip', exact: true }).click();
@@ -60,7 +69,8 @@ test('shared context rechecks exact picks without copying private take, stake or
   await page.getByRole('link', { name: 'Continue in Create', exact: true }).click();
   await page.getByRole('button', { name: 'Recheck exact terms and copy as single', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Selections added. Your stake stays the same.');
-  await expect(page.getByLabel('Stake ($)', { exact: true })).toHaveValue('20');
+  await expandSlip(page);
+  await expect(page.getByLabel('Stake ($)' , { exact: true })).toHaveValue('20');
   expect(posts).toEqual([]);
 });
 
@@ -84,13 +94,15 @@ test('guest Continue preserves the exact autosaved stake through an unavailable 
   await page.goto('/');
   await page.getByLabel('Your sports take').fill('Chiefs win this exact game.');
   await page.getByRole('button', { name: 'Broncos vs. Chiefs: Chiefs', exact: true }).click();
+  await expandSlip(page);
   await page.getByLabel('Stake ($)', { exact: true }).fill('30.000001');
   await page.getByRole('button', { name: 'Continue to Lock In ($30.000001)', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Sign-in is not connected yet. Your picks are saved.' })).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('Your sports take')).toHaveValue('Chiefs win this exact game.');
+  await expandSlip(page);
   await expect(page.getByLabel('Stake ($)', { exact: true })).toHaveValue('30.000001');
-  await expect(page.getByText('Broncos vs. Chiefs — Chiefs', { exact: true })).toBeVisible();
+  await expect(page.getByText('Broncos vs. Chiefs — Chiefs', { exact: false })).toBeVisible();
   expect(posts).toEqual([]);
 });
 

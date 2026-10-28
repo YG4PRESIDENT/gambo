@@ -1,12 +1,17 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { basketWeights } from '@gambo/core/supertake';
+import type { Leg } from '@gambo/core/bets';
 import type { CatalogMarket } from '@gambo/core/markets';
 import { editSlip, useSlip } from '../../state/slip';
 
-export function MarketBoard({ markets, events, onNotice }: { markets: CatalogMarket[]; events: { id: string; title: string; startsAt: string | null }[]; onNotice(message: string): void }) {
+export function MarketBoard({ markets, events, onNotice, onPick, selectedLegs, disabled = false }: { markets: CatalogMarket[]; events: { id: string; title: string; startsAt: string | null }[]; onNotice(message: string): void;
+  onPick?(market: CatalogMarket, index: number): void; selectedLegs?: readonly Leg[]; disabled?: boolean }) {
   const slip = useSlip();
   const [details, setDetails] = useState<string | null>(null);
   function pick(market: CatalogMarket, index: number) {
+    if (disabled) return;
+    if (onPick) { onPick(market, index); return; }
     if (!slip.ready || slip.pending) return;
     const outcome = market.outcomes.find((outcome) => outcome.index === index);
     if (!outcome) return;
@@ -18,7 +23,8 @@ export function MarketBoard({ markets, events, onNotice }: { markets: CatalogMar
       selections.push({ leg: { eventId: market.eventId, marketId: market.id, outcomeIndex: index }, label: `${market.question} — ${outcome.label}`, weight: '0' });
     }
     onNotice('');
-    void editSlip({ selections, ...(!slip.editor.text.trim() && selections.length ? { text: 'Manual selections (no written take).' } : {}) }).catch(() => onNotice('Couldn’t save this pick. Try again.'));
+    const weights = slip.editor.mode === 'basket' && selections.length >= 2 ? basketWeights(selections.map(() => '500000'), 'equal') : null;
+    void editSlip({ selections: weights ? selections.map((s, i) => ({ ...s, weight: String(weights[i]) })) : selections, basketConsent: slip.editor.mode === 'basket' && slip.editor.basketConsent, ...(!slip.editor.text.trim() && selections.length ? { text: 'Manual selections (no written take).' } : {}) }).catch(() => onNotice('Couldn’t save this pick. Try again.'));
   }
   return <View style={{ gap: 12 }}>{markets.map((market) => {
     const event = events.find((event) => event.id === market.eventId);
@@ -27,11 +33,11 @@ export function MarketBoard({ markets, events, onNotice }: { markets: CatalogMar
       <View style={styles.row}><Text style={styles.fixture}>{event?.startsAt ? new Date(event.startsAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Upcoming'}</Text><Text style={styles.tag}>{market.marketType.replaceAll('_', ' ').toUpperCase()}</Text></View>
       <Text style={styles.question}>{market.question}</Text>
       <View style={styles.row}>{market.outcomes.map((outcome) => {
-        const selected = slip.editor.selections.some((selection) => selection.leg.marketId === market.id && selection.leg.outcomeIndex === outcome.index);
+        const selected = (selectedLegs ?? slip.editor.selections.map((s) => s.leg)).some((leg) => leg.marketId === market.id && leg.outcomeIndex === outcome.index);
         const price = outcome.referencePrice ? Number(outcome.referencePrice) : 0;
         const odds = price > 0 && price < 1 ? `${(1 / price).toFixed(2)}×` : '—';
-        return <Pressable key={outcome.index} accessibilityRole="button" accessibilityLabel={`${market.question}: ${outcome.label}`} accessibilityState={{ selected, disabled: unavailable || !slip.ready || !!slip.pending }}
-          disabled={unavailable || !slip.ready || !!slip.pending} onPress={() => pick(market, outcome.index)} style={[styles.pick, selected && styles.selected]}>
+        return <Pressable key={outcome.index} accessibilityRole="button" accessibilityLabel={`${market.question}: ${outcome.label}`} accessibilityState={{ selected, disabled: disabled || unavailable || !slip.ready || !!slip.pending }}
+          disabled={disabled || unavailable || !slip.ready || !!slip.pending} onPress={() => pick(market, outcome.index)} style={[styles.pick, selected && styles.selected]}>
           <Text style={[styles.team, selected && styles.selectedText]}>{outcome.label}{selected ? ' ✓' : ''}</Text><Text style={[styles.odds, selected && styles.selectedText]}>{odds}</Text>
         </Pressable>;
       })}</View>

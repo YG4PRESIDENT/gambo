@@ -1,44 +1,25 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import { createClient } from '@supabase/supabase-js';
 import { SignJWT, jwtVerify } from 'jose';
 import { hashMessage, verifyMessage, verifyTypedData } from 'viem';
 import { z } from '@gambo/core/validation';
 import { draftInputSchema } from '@gambo/core/bets';
+import { formatUnits } from '@gambo/core/money';
 import { moneyAddressSchema } from '@gambo/core/funding';
 import { signatureSchema } from '@gambo/core/signing';
 import { SANDBOX_DOMAIN, SANDBOX_TYPES, sandboxAccountSchema, sandboxQuoteSchema, sandboxQuoteRequestSchema,
   sandboxPrice, newSandboxAccount, applySandboxQuote, type SandboxAccount, type SandboxQuote, type SandboxPreview } from '@gambo/core/sandbox';
 import { ApiError } from '../api-v1';
 import { matchSandboxTake, pricedSandboxLegs, sandboxCatalog } from './catalog';
+import { assertSandboxRequest, sandboxActor as actor, sandboxDatabase as database, sandboxKey as key, sandboxIssuer as issuer } from './access';
+export { assertSandboxRequest } from './access';
+import { copilotTake } from './copilot';
+import { compareKalshiLeg, kalshiFeedStatus } from '../reference/kalshi';
+import { sandboxMark } from '@gambo/core/sandbox-marks';
+import { readSquadRoom, squadWrite, assertRoomBinding } from './rooms';
 
-const issuer = 'gambo-local-sandbox';
-export function assertSandboxRequest(request: Request): void {
-  const host = new URL(request.url).hostname;
-  let localDatabase = false;
-  try { localDatabase = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(process.env.SUPABASE_URL ?? '').hostname); } catch { /* disabled */ }
-  if (process.env.SANDBOX_EXECUTION_MODE !== 'true' || process.env.GAMBO_LOCAL_PROFILE !== 'true' || !localDatabase
-    || !['localhost', '127.0.0.1', '[::1]', '10.0.2.2'].includes(host)) throw new ApiError(404, 'NOT_FOUND', 'Not found.');
-}
-function key(): Uint8Array {
-  const value = process.env.GAMBO_SANDBOX_JWT_SECRET;
-  if (!value || value.length < 48) throw new ApiError(503, 'SANDBOX_SETUP', 'Restart the local sandbox.');
-  return new TextEncoder().encode(value);
-}
-function database() {
-  return createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
-}
 async function token(payload: Record<string, unknown>, audience: string, expiresIn: string) {
   return new SignJWT(payload).setProtectedHeader({ alg: 'HS256', typ: 'JWT' }).setIssuer(issuer).setAudience(audience).setIssuedAt().setExpirationTime(expiresIn).sign(key());
-}
-async function actor(request: Request): Promise<string> {
-  const raw = /^Bearer (\S+)$/.exec(request.headers.get('authorization') ?? '')?.[1];
-  if (!raw || raw.length > 8192) throw new ApiError(401, 'SANDBOX_SIGN_IN', 'Sign in to continue.');
-  try {
-    const { payload } = await jwtVerify(raw, key(), { algorithms: ['HS256'], issuer, audience: 'gambo-sandbox-session' });
-    if (payload.realm !== 'sandbox') throw new Error('Wrong realm');
-    return moneyAddressSchema.parse(payload.sub).toLowerCase();
-  } catch { throw new ApiError(401, 'SANDBOX_SIGN_IN', 'Sign in to continue.'); }
 }
 async function readAccount(owner: string): Promise<SandboxAccount> {
   const { data, error } = await database().from('gambo_sandbox_accounts').select('payload').eq('owner_eoa', owner).single();
@@ -49,27 +30,46 @@ async function readAccount(owner: string): Promise<SandboxAccount> {
 }
 async function preview(input: z.infer<typeof draftInputSchema>, source: 'live' | 'practice'): Promise<SandboxPreview> {
   const value = sandboxPrice(input, await pricedSandboxLegs(input, source));
-  return { ...value, fingerprint: hashMessage(JSON.stringify(value)), expiresAt: new Date(Date.now() + 60000).toISOString() };
+  const catalog = await sandboxCatalog(source);
+  const edges = await Promise.all(value.legs.map((leg) => compareKalshiLeg(leg, { model: true,
+    rules: catalog.catalog.events.find((event) => event.id === leg.eventId)?.markets.find((market) => market.id === leg.marketId)?.rules ?? '' })));
+  const principal = BigInt(value.principalUnits);
+  const allocations = 'allocations' in value ? value.allocations : undefined;
+  const edgeSaved = edges.reduce((sum, edge, i) => {
+    if (!edge.referenceAskPpm || (edge.improvementBps ?? 0) <= 0) return sum;
+    const allocated = allocations?.[i]?.principalUnits ?? (principal / BigInt(edges.length)).toString();
+    return sum + BigInt(allocated) * 1000000n / BigInt(edge.executionAskPpm) - BigInt(allocated) * 1000000n / BigInt(edge.referenceAskPpm);
+  }, 0n);
+  return { ...value, edges, edgeSavedUnits: edgeSaved.toString(), fingerprint: hashMessage(JSON.stringify(value)), expiresAt: new Date(Date.now() + 60000).toISOString() };
 }
-function typedQuote(owner: string, request: z.infer<typeof sandboxQuoteRequestSchema>, amount: string, result: string, details: SandboxPreview | null): SandboxQuote {
+function typedQuote(owner: string, request: z.infer<typeof sandboxQuoteRequestSchema>, amount: string, result: string, details: SandboxPreview | null, extra: Pick<SandboxQuote, 'squad' | 'mark' | 'fuelCredits'> = {}): SandboxQuote {
   const id = randomUUID(), issuedAt = new Date().toISOString(), expiresAt = new Date(Date.now() + 60000).toISOString();
   const base = { realm: 'sandbox' as const, id, owner, kind: request.kind, draftRevisionId: request.kind === 'buy' ? request.draftRevisionId : null, amountUnits: amount, resultUnits: result,
     positionId: 'positionId' in request ? request.positionId : null, outcome: request.kind === 'redeem' ? request.outcome : null,
-    recipient: request.kind === 'withdraw' ? request.recipient ?? null : null, preview: details, issuedAt, expiresAt };
-  return sandboxQuoteSchema.parse({ ...base, typedData: { domain: SANDBOX_DOMAIN, types: SANDBOX_TYPES, primaryType: 'SandboxAction', message: {
+    recipient: request.kind === 'withdraw' ? request.recipient ?? null : null, preview: details, issuedAt, expiresAt, ...extra };
+  const parsed = sandboxQuoteSchema.parse({ ...base, typedData: { domain: SANDBOX_DOMAIN, types: SANDBOX_TYPES, primaryType: 'SandboxAction', message: {
     operationId: hashMessage(id), quoteHash: hashMessage(JSON.stringify(base)), owner, amount, resultUnits: result,
     nonce: hashMessage(`sandbox-only:${id}`), deadline: String(Math.ceil(Date.parse(expiresAt) / 1000)), purpose: request.kind,
   } } });
+  const { typedData, ...canonical } = parsed;
+  typedData.message.quoteHash = hashMessage(JSON.stringify(canonical));
+  return parsed;
 }
 async function quote(owner: string, raw: unknown) {
   const request = sandboxQuoteRequestSchema.parse(raw);
   const priced = request.kind === 'buy' ? await preview(request.input, request.source) : null;
+  if (request.kind === 'buy' && request.squad) await assertRoomBinding(owner, request.squad, request.input);
   for (let attempt = 0; attempt < 4; attempt++) {
     const account = await readAccount(owner);
     let amount = '0', result = '0';
+    const extra: Pick<SandboxQuote, 'squad' | 'mark' | 'fuelCredits'> = {};
+    if (request.kind === 'buy' && request.squad) extra.squad = request.squad;
     if (request.kind === 'buy') {
       if (account.positions.some((position) => position.draftRevisionId === request.draftRevisionId)) throw new ApiError(409, 'SANDBOX_ALREADY_PLACED', 'This slip is already in My Bets.');
       amount = priced!.stakeUnits; result = priced!.payoutUnits;
+    }
+    else if (request.kind === 'fuel_topup') { amount = '4990000'; result = '0'; extra.fuelCredits = 10;
+      if (BigInt(account.balanceUnits) < 4990000n) throw new ApiError(409, 'SANDBOX_FUNDS', 'Add practice funds before this Fuel top-up.');
     }
     else if (request.kind === 'add_funds' || request.kind === 'withdraw') {
       if (BigInt(request.amountUnits) > 1000000000000n) throw new ApiError(400, 'SANDBOX_AMOUNT', 'Choose an amount up to $1,000,000.');
@@ -78,11 +78,13 @@ async function quote(owner: string, raw: unknown) {
     } else {
       const position = account.positions.find((position) => position.id === request.positionId);
       if (!position || position.state !== 'open') throw new ApiError(409, 'SANDBOX_POSITION_CLOSED', 'This bet is already closed.');
-      result = request.kind === 'sell' ? position.cashOutUnits : request.outcome === 'win' ? position.payoutUnits : '0';
+      if (position.squad) extra.squad = position.squad;
+      if (request.kind === 'sell') extra.mark = { units: sandboxMark(position).toString(), observedAt: new Date().toISOString(), source: 'sandbox-model' };
+      result = request.kind === 'sell' ? (BigInt(extra.mark!.units) * 99n / 100n).toString() : request.outcome === 'win' ? position.payoutUnits : '0';
     }
-    const value = typedQuote(owner, request, amount, result, priced);
+    const value = typedQuote(owner, request, amount, result, priced, extra);
     const next = { ...account, version: account.version + 1, quotes: [...account.quotes.slice(-39), value] };
-    const stored = await database().rpc('gambo_sandbox_commit', { p_owner: owner, p_version: account.version, p_payload: next });
+    const stored = await database().rpc('gambo_sandbox_commit', { p_owner: owner, p_version: account.version, p_payload: next, p_room: value.squad ?? null, p_action: value.kind });
     if (stored.error) throw new ApiError(503, 'SANDBOX_STORAGE', 'Could not save this practice review.');
     if (stored.data?.conflict) continue;
     return { quote: value, matchesPreview: request.kind === 'buy' && request.previewFingerprint === priced!.fingerprint };
@@ -100,17 +102,45 @@ async function execute(owner: string, raw: unknown) {
     if (!await verifyTypedData({ ...original.typedData, address: owner as `0x${string}`, signature: input.signature as `0x${string}` } as never)) {
       throw new ApiError(403, 'SANDBOX_SIGNATURE', 'This practice signature does not match the original review.');
     }
+    if (original.kind === 'buy' && original.squad) await assertRoomBinding(owner, original.squad, original.preview!.input);
     const result = applySandboxQuote(account, original, Date.now());
     const stored = await database().rpc('gambo_sandbox_commit', { p_owner: owner, p_version: account.version, p_payload: result.account,
-      p_operation: original.id, p_fingerprint: hashMessage(JSON.stringify(original)), p_result: result.receipt });
+      p_operation: original.id, p_fingerprint: hashMessage(JSON.stringify(original)), p_result: result.receipt, p_room: original.squad ?? null, p_action: original.kind });
     if (stored.error) throw new ApiError(503, 'SANDBOX_STATUS_UNKNOWN', 'Check the original practice order status.');
     if (stored.data?.conflict) continue;
     return stored.data;
   }
   throw new ApiError(409, 'SANDBOX_BUSY', 'Check your original order status.');
 }
+async function fuelAction(owner: string, raw: unknown) {
+  const input = z.object({ id: z.uuid(), kind: z.enum(['deep_scan', 'hedge']), input: draftInputSchema, source: z.enum(['live', 'practice']) }).strict().parse(raw);
+  const fingerprint = hashMessage(JSON.stringify({ kind: input.kind, input: input.input, source: input.source }));
+  const existing = await readAccount(owner), found = existing.fuelActions.find((action) => action.id === input.id);
+  const assertSame = (action: typeof found) => { if (action && (action.kind !== input.kind || (action.fingerprint && action.fingerprint !== fingerprint))) throw new ApiError(409, 'FUEL_IDEMPOTENCY_CONFLICT', 'This analysis ID belongs to different original inputs.'); };
+  if (found) { assertSame(found); return { action: found, account: existing }; }
+  if (existing.fuel < 1) throw new ApiError(409, 'FUEL_EMPTY', 'Top up Fuel to run another analysis.');
+  const priced = await preview(input.input, input.source);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const account = await readAccount(owner), previous = account.fuelActions.find((action) => action.id === input.id);
+    if (previous) { assertSame(previous); return { action: previous, account }; }
+    if (account.fuel < 1) throw new ApiError(409, 'FUEL_EMPTY', 'Top up Fuel to run another analysis.');
+    const positive = priced.edges?.filter((edge) => (edge.improvementBps ?? 0) > 0).length ?? 0;
+    const summary = input.kind === 'deep_scan'
+      ? `${positive}/${priced.legs.length} positive reference-price comparisons. ${priced.edges?.some((edge) => edge.source === 'model') ? 'Sandbox reference model, not an observed Kalshi edge.' : 'Read-only reference prices; fees/depth can change the comparison.'} ${priced.input.mode === 'basket' ? 'Independent payouts; all-hit total' : 'All-hit potential return'} $${formatUnits(BigInt(priced.payoutUnits))}. No orders were placed.`
+      : priced.input.mode === 'single' ? `Equal-payout model: opposing exposure would require about $${formatUnits(BigInt(priced.payoutUnits) * (1000000n - BigInt(priced.legs[0]!.pricePpm) + 2000n) / 1000000n)} additional principal, before fees. This is a calculation, not an available hedge quote or an order.`
+      : 'Opposite legs do not hedge every losing Combo scenario. Mixed results can lose both all-hit Combos. Basket legs can be reviewed independently; this calculator never places a hedge.';
+    const action = { id: input.id, kind: input.kind, fingerprint, createdAt: new Date().toISOString(), heading: input.kind === 'deep_scan' ? 'Deep Edge Scan' : 'Auto-Hedge Calculator', summary };
+    const next = sandboxAccountSchema.parse({ ...account, version: account.version + 1, fuel: account.fuel - 1, fuelActions: [...account.fuelActions, action] });
+    const saved = await database().rpc('gambo_sandbox_commit', { p_owner: owner, p_version: account.version, p_payload: next });
+    if (saved.error) throw new ApiError(503, 'FUEL_STATUS_UNKNOWN', 'Refresh this same analysis ID before trying again.');
+    if (!saved.data?.conflict) return { action, account: next };
+  }
+  throw new ApiError(409, 'FUEL_BUSY', 'Refresh your original analysis.');
+}
 export async function sandboxRead(request: Request, path: string) {
   assertSandboxRequest(request);
+  if (path.startsWith('rooms/')) return { room: await readSquadRoom(request, path.split('/')[1]!, request.headers.has('authorization') ? await actor(request) : undefined) };
+  if (path === 'reference') return { feed: await kalshiFeedStatus() };
   if (path === 'config') return { realm: 'sandbox', enabled: true, initialBalanceUnits: '1000000000' };
   if (path === 'catalog') {
     const params = new URL(request.url).searchParams;
@@ -128,6 +158,18 @@ export async function sandboxRead(request: Request, path: string) {
 }
 export async function sandboxWrite(request: Request, path: string, raw: unknown) {
   assertSandboxRequest(request);
+  if (path === 'rooms' || path.startsWith('rooms/')) return squadWrite(request, path.split('/'), raw);
+  if (path === 'copilot') {
+    const input = z.object({ text: z.string().min(1).max(4000), source: z.enum(['live', 'practice']), quick: z.enum(['tnf', 'fade_favorite', 'safe_parlay']).optional(), passingConfirmed: z.boolean().optional() }).strict().parse(raw);
+    return copilotTake(input.text, input.source, input.quick, input.passingConfirmed);
+  }
+  if (path === 'fuel') return fuelAction(await actor(request), raw);
+  if (path === 'telemetry') { await actor(request); const rows = await database().from('gambo_sandbox_operations').select('id,result').limit(200);
+    if (rows.error) throw new ApiError(503, 'TELEMETRY_UNAVAILABLE', 'Dev receipt telemetry is unavailable.');
+    const fees = (rows.data ?? []).filter((value) => value.result?.builderFeeUnits !== undefined);
+    return { realm: 'sandbox', asset: 'virtual_usd', feeUnits: fees.reduce((sum, value) => sum + BigInt(value.result.builderFeeUnits), 0n).toString(),
+      trades: fees.filter((value) => value.result.kind === 'buy').length, bounded: true, maximumReceipts: 200, actualUsdcCaptured: null };
+  }
   if (path === 'challenge') {
     const { address } = z.object({ address: moneyAddressSchema }).strict().parse(raw);
     const challenge = await token({ address: address.toLowerCase(), nonce: randomUUID(), realm: 'sandbox' }, 'gambo-sandbox-challenge', '2m');

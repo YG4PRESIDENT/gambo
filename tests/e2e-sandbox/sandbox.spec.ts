@@ -21,14 +21,16 @@ test('consumer slip has dollar chips, autosave, a single primary CTA and collaps
   await practice(page);
   await expect(page.getByRole('button', { name: 'Select a Market Above to Build Slip', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: /Save/ })).toHaveCount(0);
-  for (const amount of [10, 25, 50, 100]) await expect(page.getByRole('button', { name: `$${amount}`, exact: true })).toBeVisible();
   await page.getByRole('button', { name: /Broncos.*: .*Broncos$/ }).click();
+  if (await page.getByRole('button', { name: 'Expand slip drawer', exact: true }).count()) await page.getByRole('button', { name: 'Expand slip drawer', exact: true }).click();
+  for (const amount of [10, 25, 50, 100]) await expect(page.getByRole('button', { name: `$${amount}`, exact: true })).toBeVisible();
   await page.getByRole('button', { name: '$25', exact: true }).click();
   await expect(page.getByLabel('Stake ($)', { exact: true })).toHaveValue('25');
   await page.getByLabel('Stake ($)', { exact: true }).fill('30.000001');
   await expect(page.getByRole('button', { name: 'Continue to Lock In ($30.000001)', exact: true })).toBeEnabled();
   await expect.poll(() => page.evaluate(() => Object.values(localStorage).some((value) => value.includes('30.000001')))).toBe(true);
   await page.reload();
+  await page.getByRole('button', { name: 'Expand slip drawer', exact: true }).click();
   await expect(page.getByLabel('Stake ($)', { exact: true })).toHaveValue('30.000001');
   await expect(page.getByLabel('Estimated payout', { exact: true })).not.toHaveText('—');
   await expect(page.getByRole('button', { name: 'Implied Spread & Builder Fee +', exact: false })).toHaveAttribute('aria-expanded', 'false');
@@ -40,7 +42,7 @@ test('guest identity never buys; explicit signed buy, durable My Bets, early sal
   page.on('request', (request) => { if (request.method() === 'POST' && request.url().endsWith('/sandbox/execute')) executions.push(request.postData()!); });
   await pick(page); await guestReview(page);
   expect(executions).toHaveLength(0);
-  await page.getByRole('button', { name: 'Lock In Supertake ($20)', exact: true }).last().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Lock In Supertake ($20)', exact: true }).click();
   await expect(page).toHaveURL(/\/bets$/);
   expect(executions).toHaveLength(1);
   await expect(page.getByRole('button', { name: 'Cash Out Early (Sell)', exact: true })).toHaveCount(1);
@@ -62,12 +64,11 @@ test('guest identity never buys; explicit signed buy, durable My Bets, early sal
 
 test('Combo can settle, add funds and withdraw to an explicit practice recipient with durable receipts', async ({ page }) => {
   await practice(page);
-  await page.getByRole('button', { name: 'Combo', exact: true }).click();
-  await page.getByRole('button', { name: /Broncos.*: .*Broncos$/ }).click();
-  await page.getByRole('button', { name: /Steelers.*: .*Steelers$/ }).click();
+  await page.getByLabel('Your sports take').fill('Broncos win and Steelers win');
+  await page.getByRole('button', { name: 'Find exact markets', exact: true }).click();
   await expect(page.getByText('2 picks', { exact: true })).toBeVisible();
   await guestReview(page);
-  await page.getByRole('button', { name: 'Lock In Supertake ($20)', exact: true }).last().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Lock In Supertake ($20)', exact: true }).click();
   await expect(page).toHaveURL(/\/bets$/);
   await page.getByRole('button', { name: 'Settle / Redeem', exact: true }).click();
   await page.getByRole('button', { name: 'Win + redeem', exact: true }).click();
@@ -109,7 +110,7 @@ test('lost buy acknowledgement restores the original receipt without signing or 
     await route.abort('connectionreset');
   });
   await pick(page); await guestReview(page);
-  await page.getByRole('button', { name: 'Lock In Supertake ($20)', exact: true }).last().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Lock In Supertake ($20)', exact: true }).click();
   await expect.poll(() => executeRequests).toBe(1);
   await page.goto('/account');
   await expect(page.getByText('Bet placed', { exact: true })).toBeVisible();

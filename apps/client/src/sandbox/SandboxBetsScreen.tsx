@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { Link, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { sandboxMark } from '@gambo/core/sandbox-marks';
 import type { SandboxQuoteRequest } from '@gambo/core/sandbox';
 import { ActionButton } from '../components/ActionButton';
 import { dollars, exactDollars } from '../presentation/money';
@@ -31,11 +32,11 @@ export function SandboxBetsScreen() {
       {sandbox.pending ? <View style={{ gap: 12 }}><Text>Finishing your original order.</Text><ActionButton title="Check order status" secondary onPress={() => void sandbox.refresh().catch(() => setError('Couldn’t refresh. Try again.'))} /></View> : null}
       {positions.length === 0 ? <Text style={{ color: '#7d8c76', padding: 20 }}>Your first take belongs here. Pick a market to get started.</Text> : null}
       {[...positions].reverse().map((position) => <View key={position.id} style={{ backgroundColor: '#fff', borderRadius: 21, borderWidth: 1, borderColor: '#e1e9dc', padding: 21, gap: 15 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontWeight: '800', fontSize: 10, color: '#6b8566', letterSpacing: 1 }}>{position.mode.toUpperCase()}</Text><Text style={{ color: '#087f50', fontWeight: '700', fontSize: 12 }}>{position.state === 'open' ? '● Open' : position.state === 'cashed_out' ? 'Cashed out' : position.state === 'redeemed' ? 'Win · paid' : 'Loss'}</Text></View>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ fontWeight: '800', fontSize: 10, color: '#6b8566', letterSpacing: 1 }}>{position.mode.toUpperCase()}{position.mode === 'basket' ? ' · INDEPENDENT LEG' : ''}</Text><Text style={{ color: '#087f50', fontWeight: '700', fontSize: 12 }}>{position.state === 'open' ? '● Open' : position.state === 'cashed_out' ? 'Cashed out' : position.state === 'redeemed' ? 'Win · paid' : 'Loss'}</Text></View>
         {position.legs.map((leg, index) => <Text key={`${leg.marketId}:${leg.outcomeIndex}`} style={{ color: '#173c2e', fontSize: 17, lineHeight: 24, fontWeight: '700' }}>{position.legs.length > 1 ? `${index + 1}. ` : ''}{leg.label}</Text>)}
         <View style={{ flexDirection: 'row', gap: 20 }}><View style={{ flex: 1, gap: 5 }}><Text style={{ color: '#85907e', fontSize: 11 }}>Stake</Text><Text style={{ color: '#173c2e', fontWeight: '800', fontSize: 21 }}>{exactDollars(position.stakeUnits)}</Text></View><View style={{ flex: 1, alignItems: 'flex-end', gap: 5 }}><Text style={{ color: '#85907e', fontSize: 11 }}>{position.state === 'open' ? 'Potential payout' : 'Returned'}</Text><Text style={{ color: '#087f50', fontWeight: '900', fontSize: 23 }}>{dollars(position.state === 'open' ? position.payoutUnits : position.returnedUnits)}</Text></View></View>
         {position.state === 'open' ? <>
-          <Text style={{ color: '#85907e', fontSize: 12 }}>Cash-out estimate {dollars(position.cashOutUnits)}</Text>
+          <Text style={{ color: '#85907e', fontSize: 12 }}>Model cash-out estimate {dollars(sandboxMark(position) * 99n / 100n)}</Text>
           <ActionButton title="Cash Out Early (Sell)" disabled={!!sandbox.pending} onPress={() => setAction({ kind: 'sell', positionId: position.id })} />
           <ActionButton title="Settle / Redeem" secondary disabled={!!sandbox.pending} onPress={() => setSettle(settle === position.id ? null : position.id)} />
           {settle === position.id ? <View style={{ gap: 10, paddingTop: 5 }}><Text style={{ color: '#637a5d', fontSize: 12 }}>Choose a practice result{position.mode === 'combo' ? ' for all picks' : ''}.</Text><ActionButton title="Win + redeem" secondary onPress={() => setAction({ kind: 'redeem', positionId: position.id, outcome: 'win' })} /><ActionButton title="Loss + close" secondary onPress={() => setAction({ kind: 'redeem', positionId: position.id, outcome: 'loss' })} /></View> : null}
