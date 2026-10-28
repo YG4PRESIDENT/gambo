@@ -1,4 +1,6 @@
 import { setTimeout } from 'node:timers/promises';
+import { executionEnvironment } from '@gambo/core/execution-env';
+import { recoverFuelPurchases } from '../src/lib/server/fuel/runtime';
 import { nodeFinancialDatabase } from '../src/lib/server/trading/runtime';
 import { runNodeFinancialRecovery } from '../src/lib/server/operations/worker';
 
@@ -14,7 +16,9 @@ if(process.env.GAMBO_RECONCILIATION_ENABLED!=='true'){
   const watch=args.includes('--watch'),stop=new AbortController(),db=nodeFinancialDatabase();
   process.once('SIGINT',()=>stop.abort());process.once('SIGTERM',()=>stop.abort());
   do{
-    try{console.log(JSON.stringify(await runNodeFinancialRecovery(db,{enabled:true,limit:5})));}
+    try{const result=await runNodeFinancialRecovery(db,{enabled:true,limit:5});
+      const fuelInspected=executionEnvironment(process.env)==='live'?await recoverFuelPurchases(db):0;
+      console.log(JSON.stringify({...result,fuelInspected}));}
     catch{console.error(JSON.stringify({code:'RECOVERY_TICK_UNCONFIRMED',mayResubmit:false}));if(!watch)process.exitCode=1;}
     if(watch&&!stop.signal.aborted)try{await setTimeout(30000,undefined,{signal:stop.signal});}catch{/* stop after bounded current reads */}
   }while(watch&&!stop.signal.aborted);

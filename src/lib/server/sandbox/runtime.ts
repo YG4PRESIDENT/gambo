@@ -68,7 +68,7 @@ async function quote(owner: string, raw: unknown) {
       if (account.positions.some((position) => position.draftRevisionId === request.draftRevisionId)) throw new ApiError(409, 'SANDBOX_ALREADY_PLACED', 'This slip is already in My Bets.');
       amount = priced!.stakeUnits; result = priced!.payoutUnits;
     }
-    else if (request.kind === 'fuel_topup') { amount = '4990000'; result = '0'; extra.fuelCredits = 10;
+    else if (request.kind === 'fuel_topup') { amount = '4990000'; result = '0'; extra.fuelCredits = 20;
       if (BigInt(account.balanceUnits) < 4990000n) throw new ApiError(409, 'SANDBOX_FUNDS', 'Add practice funds before this Fuel top-up.');
     }
     else if (request.kind === 'add_funds' || request.kind === 'withdraw') {

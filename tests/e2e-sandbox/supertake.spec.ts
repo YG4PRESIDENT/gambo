@@ -112,7 +112,7 @@ test('three independent users co-draft, lock, Tail, legwise Fade and cash out wi
   } finally { await b.close(); await c.close(); }
 });
 
-test('Fuel scan consumes once; signed virtual $4.99 top-up adds ten without buying a bet', async ({ page }) => {
+test('Fuel scan consumes once; signed virtual $4.99 top-up adds twenty without buying a bet', async ({ page }) => {
   await studio(page);
   await page.getByLabel('Your sports take').fill('Broncos win');
   await page.getByRole('button', { name: 'Find exact markets', exact: true }).click();
@@ -131,7 +131,7 @@ test('Fuel scan consumes once; signed virtual $4.99 top-up adds ten without buyi
   await page.getByRole('button', { name: 'Gambo Fuel', exact: true }).click();
   await page.getByRole('button', { name: '$4.99 Top Up Fuel', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm Fuel Top Up ($4.99)', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Gambo Fuel', exact: true })).toHaveText('⚡ 14 Fuel');
+  await expect(page.getByRole('button', { name: 'Gambo Fuel', exact: true })).toHaveText('⚡ 24 Fuel');
   await page.goto('/bets');
   await expect(page.getByRole('button', { name: 'Cash Out Early (Sell)', exact: true })).toHaveCount(0);
 });

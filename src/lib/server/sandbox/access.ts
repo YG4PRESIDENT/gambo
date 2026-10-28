@@ -1,4 +1,5 @@
 import 'server-only';
+import { executionEnvironment } from '@gambo/core/execution-env';
 import { createClient } from '@supabase/supabase-js';
 import { jwtVerify } from 'jose';
 import { moneyAddressSchema } from '@gambo/core/funding';
@@ -7,7 +8,7 @@ export const sandboxIssuer = 'gambo-local-sandbox';
 export function assertSandboxRequest(request: Request): void {
   let local = false;
   try { local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(process.env.SUPABASE_URL ?? '').hostname); } catch { /* closed */ }
-  if (process.env.SANDBOX_EXECUTION_MODE !== 'true' || process.env.GAMBO_LOCAL_PROFILE !== 'true' || !local
+  if (executionEnvironment(process.env) !== 'sandbox' || process.env.GAMBO_LOCAL_PROFILE !== 'true' || !local
     || !['localhost', '127.0.0.1', '[::1]', '10.0.2.2'].includes(new URL(request.url).hostname)) throw new ApiError(404, 'NOT_FOUND', 'Not found.');
 }
 export function sandboxKey() {

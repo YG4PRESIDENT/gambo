@@ -1,4 +1,5 @@
-const sandbox = process.env.EXPO_PUBLIC_SANDBOX_EXECUTION_MODE === 'true';
+import { clientSandboxMode } from '@gambo/core/execution-env';
+const sandbox = clientSandboxMode(process.env.EXPO_PUBLIC_EXECUTION_ENV, process.env.EXPO_PUBLIC_SANDBOX_EXECUTION_MODE);
 const key = sandbox ? 'gambo.sandbox.slip.v1' : 'gambo.slip.v1';
 let observed: string | null | undefined;
 /** Slips only: never store access tokens, signatures, balances or provider credentials here. */

@@ -1,8 +1,8 @@
 import 'server-only';
-import type { CatalogMarket } from '@gambo/core/markets';
+import type { CatalogMarket, MarketCatalog } from '@gambo/core/markets';
 import { legKey } from '@gambo/core/bets';
 import { parseUnits } from '@gambo/core/money';
-import { sandboxCatalog, matchSandboxTake } from './catalog';
+import { sandboxCatalog, matchCatalogTake } from './catalog';
 
 export type CopilotSelection = { leg: { eventId: string; marketId: string; outcomeIndex: number }; label: string; weight: string };
 export type CopilotResult = { engine: 'catalog-copilot'; headline: string; explanation: string; selections: CopilotSelection[];
@@ -11,12 +11,21 @@ export type CopilotResult = { engine: 'catalog-copilot'; headline: string; expla
 const selection = (market: CatalogMarket, index: number): CopilotSelection => ({ leg: { eventId: market.eventId, marketId: market.id, outcomeIndex: index },
   label: `${market.question} — ${market.outcomes.find((outcome) => outcome.index === index)!.label}`, weight: '0' });
 export async function copilotTake(text: string, source: 'live' | 'practice', quick?: 'tnf' | 'fade_favorite' | 'safe_parlay', passingConfirmed = false): Promise<CopilotResult> {
-  const { catalog } = await sandboxCatalog(source), markets = catalog.events.flatMap((event) => event.markets).filter((market) => market.clobStatus === 'open');
+  const { catalog } = await sandboxCatalog(source);
+  return catalogCopilot(text, catalog, source, quick, passingConfirmed);
+}
+/** Pure catalog path used in live mode too: it never loads practice inventory. */
+export async function catalogCopilot(text: string, catalog: Pick<MarketCatalog, 'events'>, source: 'live' | 'practice', quick?: 'tnf' | 'fade_favorite' | 'safe_parlay', passingConfirmed = false): Promise<CopilotResult> {
+  const markets = catalog.events.flatMap((event) => event.markets).filter((market) => market.clobStatus === 'open');
   const result: CopilotResult = { engine: 'catalog-copilot', headline: 'Let’s sharpen that take.', explanation: '', selections: [], questions: [], mentionedAmount: null,
     recommendedMode: 'single', alternatives: [] };
-  const amounts = [...text.matchAll(/\$(\d+(?:\.\d{1,6})?)(?![\d.])/g)].map((value) => value[1]!);
-  if (new Set(amounts).size > 1) { result.questions = ['Which stake should I use? Your take contains different amounts.']; return result; }
-  if (amounts[0]) { parseUnits(amounts[0]); result.mentionedAmount = amounts[0]; }
+  if (/[£€¥]|\b(?:EUR|GBP|BTC|ETH)\b/.test(text) || (!text.includes('$') && /\b(?:put|bet|stake)\s+\d/i.test(text))) { result.questions = ['Specify your exact USD stake with a dollar sign. Another asset or an unlabelled amount was not converted or replaced.']; return result; }
+  const amounts = [...text.matchAll(/\$([^\s;!?]+)/g)].map((value) => value[1]!.replace(/[.,]$/, ''));
+  if (amounts.length > 1 || (amounts.length && /\beach\b|per (?:leg|pick|game)/i.test(text))) { result.questions = ['What is your one exact total stake? Per-leg or multiple amounts need clarification.']; return result; }
+  if (amounts[0]) {
+    try { if (parseUnits(amounts[0]) <= 0n) throw new Error('Positive total required'); result.mentionedAmount = amounts[0]; }
+    catch { result.questions = ['Use one exact positive dollar stake with at most six decimal places. No amount was silently chosen.']; return result; }
+  }
   if (quick) {
     const candidates = markets.filter((market) => /moneyline|match.?winner/i.test(market.marketType) && market.outcomes.length === 2)
       .filter((market) => quick !== 'tnf' || catalog.events.some((event) => event.id === market.eventId && event.competition === 'nfl' && (source === 'practice' || (event.startsAt && new Date(event.startsAt).getUTCDay() === 4))))
@@ -64,11 +73,11 @@ export async function copilotTake(text: string, source: 'live' | 'practice', qui
         || /nix.*2\s*\+.*(?:td|touchdown)/i.test(clause) || /(?:defen[cs]e|holds them|opponent).*under\s*\d/i.test(clause);
       if (/interception|rushing|yards|quarter|half/i.test(clause)) { result.questions.push(`Choose the exact additional statistic in “${clause.trim()}”.`); continue; }
       if (known || /^\s*(?:put|stake|for|bet)?\s*\$\d+(?:\.\d+)?(?:\s+on it)?\s*$/i.test(clause)) continue;
-      const extra = await matchSandboxTake(clause.trim(), source);
+      const extra = matchCatalogTake(clause.trim(), catalog, source);
       result.selections.push(...extra.selections); result.questions.push(...extra.questions);
     }
   } else {
-    const matched = await matchSandboxTake(text, source);
+    const matched = matchCatalogTake(text, catalog, source);
     result.selections = matched.selections; result.questions = matched.questions;
   }
   result.selections = result.selections.filter((item, i, all) => all.findIndex((other) => legKey(other.leg) === legKey(item.leg)) === i);

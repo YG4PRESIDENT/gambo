@@ -1,4 +1,5 @@
 import 'server-only';
+import { executionEnvironment } from '@gambo/core/execution-env';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from '@gambo/core/validation';
 import { ApiError } from '../api-v1';
@@ -41,6 +42,7 @@ export function jurisdictionConfiguration(env: JurisdictionEnvironment = process
  */
 export function evaluateFinancialAssessment(raw: unknown, ownerId: string, action: AccountAction,
   env: JurisdictionEnvironment = process.env, now = Date.now()): FinancialAssessment {
+  if (executionEnvironment(env) !== 'live') throw new ApiError(503,'SANDBOX_REALM','Real-money policy is unavailable in the Sandbox realm.');
   const fact = financialAssessmentSchema.parse(raw);
   const evidence: PolicyEvidence = { ownerId: fact.ownerId,action: fact.action,decision: fact.decision,
     checkedAt: fact.checkedAt,expiresAt: fact.expiresAt,source:'server-policy-adapter' };

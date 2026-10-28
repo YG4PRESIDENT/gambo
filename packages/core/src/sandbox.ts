@@ -30,7 +30,7 @@ export type SandboxPreview = z.infer<typeof sandboxPreviewSchema>;
 export const sandboxQuoteSchema = z.object({ realm: z.literal('sandbox'), id: z.uuid(), owner: moneyAddressSchema,
   kind: sandboxKindSchema, draftRevisionId: z.uuid().nullable(), amountUnits: unitsSchema, resultUnits: unitsSchema, positionId: z.uuid().nullable(),
   outcome: z.enum(['win', 'loss']).nullable(), recipient: moneyAddressSchema.nullable(), preview: sandboxPreviewSchema.nullable(),
-  issuedAt: z.iso.datetime(), expiresAt: z.iso.datetime(), squad: squadBindingSchema.optional(), fuelCredits: z.literal(10).optional(),
+  issuedAt: z.iso.datetime(), expiresAt: z.iso.datetime(), squad: squadBindingSchema.optional(), fuelCredits: z.union([z.literal(10), z.literal(20)]).optional(),
   mark: z.object({ units: positiveUnitsSchema, observedAt: z.iso.datetime(), source: z.literal('sandbox-model') }).strict().optional(),
   typedData: z.object({ domain: z.object({ name: z.literal(SANDBOX_DOMAIN.name), version: z.literal('1'), chainId: z.literal(31337),
     verifyingContract: z.literal(SANDBOX_DOMAIN.verifyingContract) }).strict(), primaryType: z.literal('SandboxAction'),
@@ -152,7 +152,7 @@ export function applySandboxQuote(raw: SandboxAccount, rawQuote: SandboxQuote, n
     balance += result;
     positions[index] = { ...position, state: quote.kind === 'sell' ? 'cashed_out' : quote.outcome === 'win' ? 'redeemed' : 'lost', closedAt: new Date(now).toISOString(), returnedUnits: result.toString() };
   } else if (quote.kind === 'fuel_topup') {
-    if (amount !== 4990000n || result !== 0n || quote.fuelCredits !== 10 || balance < amount) throw new Error('Review the exact Fuel top-up.');
+    if (amount !== 4990000n || result !== 0n || ![10, 20].includes(quote.fuelCredits ?? 0) || balance < amount) throw new Error('Review the exact Fuel top-up.');
     balance -= amount;
   } else if (quote.kind === 'add_funds') {
     if (amount <= 0n || amount > 1000000000000n || result !== amount) throw new Error('Invalid practice top-up.');
@@ -163,6 +163,6 @@ export function applySandboxQuote(raw: SandboxAccount, rawQuote: SandboxQuote, n
   }
   const receipt: SandboxReceipt = { id: quote.id, realm: 'sandbox', kind: quote.kind, reference: `sandbox:${quote.id}`, amountUnits: quote.amountUnits,
     resultUnits: quote.resultUnits, positionId: quote.kind === 'buy' ? quote.id : quote.positionId, balanceAfterUnits: balance.toString(), createdAt: new Date(now).toISOString(),
-    builderFeeUnits: quote.kind === 'buy' ? quote.preview!.builderFeeUnits : '0', ...(quote.kind === 'fuel_topup' ? { fuelCredits: 10 } : {}) };
-  return { account: sandboxAccountSchema.parse({ ...account, balanceUnits: balance.toString(), version: account.version + 1, positions, fuel: account.fuel + (quote.kind === 'fuel_topup' ? 10 : 0), receipts: [...account.receipts, receipt] }), receipt };
+    builderFeeUnits: quote.kind === 'buy' ? quote.preview!.builderFeeUnits : '0', ...(quote.kind === 'fuel_topup' ? { fuelCredits: quote.fuelCredits } : {}) };
+  return { account: sandboxAccountSchema.parse({ ...account, balanceUnits: balance.toString(), version: account.version + 1, positions, fuel: account.fuel + (quote.kind === 'fuel_topup' ? quote.fuelCredits! : 0), receipts: [...account.receipts, receipt] }), receipt };
 }

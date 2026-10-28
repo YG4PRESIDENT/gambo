@@ -13,6 +13,13 @@ test('all locked Zod paths resolve patched v4; bounded collections fail before v
   const result = z.array(z.string().transform((value) => { visited++; return value; })).max(2).safeParse(Array(10000).fill('x'));
   assert.equal(result.success, false); assert.equal(visited, 0);
   assert.equal(require('zod/package.json').version, '4.6.7');
+  // Expo's new CLI schema consumers use the same patched release, not a hidden v3.
+  const pluginModule = require('../node_modules/expo/node_modules/@expo/cli/build/src/start/server/DevToolsPlugin.schema.js');
+  const mcpModule = require('../node_modules/expo/node_modules/@expo/cli/build/src/start/server/createMCPDevToolsExtensionSchema.js');
+  const plugin = pluginModule.PluginSchema.parse({ packageName: 'fixture-only', packageRoot: '/tmp/fixture-only', cliExtensions: { description: 'Schema construction only; no plugin is executed', entryPoint: 'unused.js', commands: [{ name: 'read', title: 'Read fixture', environments: ['mcp'], parameters: [{ name: 'count', type: 'number' }] }] } });
+  const command = mcpModule.createMCPDevToolsExtensionSchema(plugin);
+  assert.equal(command.safeParse({ command: 'read', count: 2 }).success, true);
+  assert.equal(command.safeParse({ command: 'read', count: 'two' }).success, false);
 });
 
 test('installed wallet iframe RPC, user, network and theme schemas construct and validate on Zod 4', async () => {

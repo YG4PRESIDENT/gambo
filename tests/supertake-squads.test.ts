@@ -11,10 +11,10 @@ import { copilotTake } from '../src/lib/server/sandbox/copilot';
 import { decodeInterpretation, resolvedInterpretationEditor } from '../apps/client/src/features/create/interpretation';
 import { decodeSlip, editedSlipEditor, editorInput } from '../apps/client/src/state/slip-model';
 const now = Date.now(), owner = `0x${'1'.repeat(40)}`;
-function quote(kind: SandboxQuote['kind'], amount: string, result: string, preview: SandboxQuote['preview'], squad?: SandboxQuote['squad'], positionId: string | null = null) {
+function quote(kind: SandboxQuote['kind'], amount: string, result: string, preview: SandboxQuote['preview'], squad?: SandboxQuote['squad'], positionId: string | null = null, credits: 10 | 20 = 20) {
   const id = crypto.randomUUID();
   const base = { realm: 'sandbox', id, owner, kind, draftRevisionId: kind === 'buy' ? crypto.randomUUID() : null, amountUnits: amount, resultUnits: result,
-    positionId, outcome: null, recipient: null, preview, issuedAt: new Date(now).toISOString(), expiresAt: new Date(now + 60000).toISOString(), ...(squad ? { squad } : {}), ...(kind === 'fuel_topup' ? { fuelCredits: 10 } : {}) };
+    positionId, outcome: null, recipient: null, preview, issuedAt: new Date(now).toISOString(), expiresAt: new Date(now + 60000).toISOString(), ...(squad ? { squad } : {}), ...(kind === 'fuel_topup' ? { fuelCredits: credits } : {}) };
   return sandboxQuoteSchema.parse({ ...base, typedData: { domain: SANDBOX_DOMAIN, types: SANDBOX_TYPES, primaryType: 'SandboxAction', message: {
     operationId: hashMessage(id), quoteHash: hashMessage(JSON.stringify(base)), owner, amount, resultUnits: result, nonce: hashMessage(id), deadline: String(Math.ceil((now + 60000) / 1000)), purpose: kind } } });
 }
@@ -102,8 +102,11 @@ test('Fuel top-up is an explicit separate purpose/debit, never wager consent', (
   const account = newSandboxAccount(owner); assert.equal(account.fuel, 5);
   const q = quote('fuel_topup', '4990000', '0', null);
   const result = applySandboxQuote({ ...account, quotes: [q] }, q, now + 1);
-  assert.equal(result.account.fuel, 15); assert.equal(result.account.balanceUnits, '995010000'); assert.equal(result.account.positions.length, 0);
+  assert.equal(result.account.fuel, 25); assert.equal(result.account.balanceUnits, '995010000'); assert.equal(result.account.positions.length, 0);
   assert.throws(() => applySandboxQuote(result.account, q, now + 2), /original practice receipt/);
+  const old = quote('fuel_topup', '4990000', '0', null, undefined, null, 10);
+  const preserved = applySandboxQuote({ ...account, quotes: [old] }, old, now + 1);
+  assert.equal(preserved.account.fuel, 15); assert.equal(preserved.receipt.fuelCredits, 10, 'historical signed packs cannot become twenty-credit reviews');
 });
 
 test('Squad SQL locks revisions, publishes only durable personal receipts, and cannot debit another member or a stale draft', async () => {

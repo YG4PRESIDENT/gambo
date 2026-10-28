@@ -73,6 +73,10 @@ export async function pricedSandboxLegs(input: DraftInput, source: 'live' | 'pra
 const words = (text: string) => text.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
 export async function matchSandboxTake(text: string, source: 'live' | 'practice') {
   const result = await sandboxCatalog(source);
+  return matchCatalogTake(text, result.catalog, result.source);
+}
+export function matchCatalogTake(text: string, catalog: Pick<MarketCatalog, 'events'>, source: string) {
+  const result = { catalog, source };
   const lower = text.toLowerCase();
   const chunks = text.split(/\s+and\s+|[,;\n]+/i).map((chunk) => chunk.trim()).filter(Boolean);
   const selections: { leg: { eventId: string; marketId: string; outcomeIndex: number }; label: string; weight: string }[] = [];

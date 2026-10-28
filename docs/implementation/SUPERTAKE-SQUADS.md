@@ -1,5 +1,7 @@
 # Supertake polish + local multiplayer Squad Rooms
 
+> Historical checkpoint `51892f6`. Later [guarded live-adapter preparation](LIVE-ADAPTERS.md) adds explicit execution realms, provider adapters, live Fuel infrastructure and 20-credit new packs. This document records that earlier 10-credit/local-only checkpoint; its financial acceptance boundaries remain in force.
+
 Continues `7da1e86` on `feat/solo-recovery`. This checkpoint makes the requested consumer and multiplayer loop testable at **http://localhost:8081**. It is **not launch-ready real-money Solo/Squads, a connected paid LLM, or accepted Fuel billing**.
 
 ## Consumer layout / co-pilot

@@ -1,6 +1,6 @@
 # Gambo — core product contract
 
-**v0.9 · Founder requested Supertake polish, Sharp Edge references, Fuel and Phase 2 Squad Room development in the local Sandbox. Option A, guest-first and independent personal custody remain locked; live Solo/launch acceptance is not established.** Provider capabilities below distinguish documented mechanisms from unverified account access. Implementation tasks: [BUILD-PLAN.md](BUILD-PLAN.md).
+**v1.0 · Founder requested live AI/reference/Fuel adapters, a single execution realm and production preparation after the local Squad checkpoint. Option A, guest-first and independent custody remain locked; keys alone do not establish live Solo/Squads, billing, native or launch acceptance.** Provider capabilities below distinguish documented mechanisms from unverified account access. Implementation tasks: [BUILD-PLAN.md](BUILD-PLAN.md).
 
 ## 1. The product
 
@@ -93,7 +93,7 @@ Kalshi is a read-only reference: use fixed-point dollar orderbook prices, exact 
 
 A Squad Room has versioned member-owned picks, creator draft locking and independently reviewed/funded/signed positions. Every edit increments revision. Tail copies context only. Fade means exact legwise opposing binary outcomes, not the whole-Combo complement; mixed results may lose both. Only durable personal receipts may become trade cards. The Sweat Header aggregates views, never funds; one member’s exit cannot alter friends’ positions.
 
-Gambo Fuel is separate compute credit, not wager authority. Local development can simulate 5 initial Fuel and a separately signed $4.99 / 10-credit top-up using virtual funds. Real native digital-goods billing/provider acceptance remains independent from wagering deposits. Founder telemetry must distinguish modeled fees from actual verified captured revenue and currencies. The SDK’s registered bytes32 Builder Code must not be replaced by an invented EOA address. [Current detailed implementation and gaps](implementation/SUPERTAKE-SQUADS.md).
+Gambo Fuel is separate compute credit, not wager authority. Local development starts with 5 Fuel; new $4.99 packs grant 20 credits. Historical signed 10-credit Sandbox reviews retain their exact original terms. A separate guarded web native-Polygon-USDC adapter can credit 20 only after the exact finalized original payment receipt; native/store/Apple Pay acceptance remains unconnected. Digital-goods/provider acceptance remains independent from wagering deposits. Live AI uses approved OpenAI/Gemini structured JSON with bounded durable request quotas and catalog fallback. Live Kalshi references use 15-second cached public v2 books plus reviewed same-settlement bindings, never an offline/model arbitrage substitute. `EXECUTION_ENV` chooses providers, not permissions. [Guarded live-adapter scope and remaining work](implementation/LIVE-ADAPTERS.md). Founder telemetry must distinguish modeled fees from actual verified captured revenue and currencies. The SDK’s registered bytes32 Builder Code must not be replaced by an invented EOA address. [Current detailed implementation and gaps](implementation/SUPERTAKE-SQUADS.md).
 
 ## 8. Developer Sandbox
 

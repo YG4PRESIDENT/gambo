@@ -34,9 +34,9 @@ export const sharpEdgeSchema = z.object({ legKey: z.string(), source: z.enum(['k
   termsVerified: z.boolean(), referenceFeeIncluded: z.literal(false) }).strict();
 export type SharpEdge = z.infer<typeof sharpEdgeSchema>;
 const copilotSelection = z.object({ leg: legSchema, label: z.string().max(500), weight: z.string() }).strict();
-export const copilotResultSchema = z.object({ engine: z.literal('catalog-copilot'), headline: z.string(), explanation: z.string(),
+export const copilotResultSchema = z.object({ engine: z.enum(['catalog-copilot', 'openai', 'gemini']), headline: z.string(), explanation: z.string(),
   selections: z.array(copilotSelection).max(10), questions: z.array(z.string()).max(20), mentionedAmount: z.string().nullable(),
-  recommendedMode: z.enum(['single', 'combo']), alternatives: z.array(z.object({ id: z.string(), original: z.string(), explanation: z.string(), selection: copilotSelection }).strict()).max(10) }).strict();
+  recommendedMode: z.enum(['single', 'combo', 'basket']), alternatives: z.array(z.object({ id: z.string(), original: z.string(), explanation: z.string(), selection: copilotSelection }).strict()).max(10) }).strict();
 export type CopilotResult = z.infer<typeof copilotResultSchema>;
 /** Fixed-point dollar prices only. Reject legacy integer cents and rounded numbers. */
 export function fixedPointPrice(value: unknown): bigint {

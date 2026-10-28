@@ -9,6 +9,7 @@ import { apiRequest, prepareTrade } from '../../api';
 import { clearQuote, getSlip, recordSubmission, useSlip } from '../../state/slip';
 import { getFinancialReference, useFinancialReference } from '../../state/financial';
 import { useGamboWallet } from '../../wallet/useGamboWallet';
+import { LiveQuoteReferences } from '../../features/markets/LiveQuoteReferences';
 import type { WalletAdapter } from '../../wallet/context';
 
 export default function ReviewScreen() {
@@ -109,6 +110,7 @@ function ReviewContent({ quoteId, wallet }: { quoteId: string; wallet: WalletAda
       <Text>Total up to: ${formatUnits(BigInt(quote.cost.totalDebitUnits))}</Text>
       <Text>Platform fee up to: ${formatUnits(BigInt(quote.cost.platformFeeUnits))} · builder fee up to: ${formatUnits(BigInt(quote.cost.builderFeeUnits))}</Text>
       <Text>Maker pricing is included in the quote; a separate numeric spread is not available.</Text>
+      <LiveQuoteReferences key={`${quote.id}:${wallet.userId}`} quoteId={quote.id} wallet={wallet} now={now} />
       <Link href="/money">Need collateral? Check a supported funding route separately</Link>
       <Text>Opening funding invalidates these quote terms. Returning or closing a funding window never places this bet.</Text>
       {quote.mode === 'basket' ? <>{quote.allocations.map((allocation) => <Text key={allocation.legKey}>{allocation.legKey}: ${formatUnits(BigInt(allocation.cost.totalDebitUnits))}</Text>)}<Text accessibilityRole="alert">Basket execution requires a purpose-specific multi-order signing/review route. The existing Single/Combo Lock In cannot authorize a Basket.</Text><Button title="Basket Lock In — provider signing route required" disabled onPress={() => undefined} /></> : null}

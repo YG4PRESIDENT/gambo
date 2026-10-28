@@ -8,6 +8,8 @@
     "./account": "./src/account.ts",
     "./catalog-entities": "./src/catalog-entities.ts",
     "./exits": "./src/exits.ts",
+    "./execution-env": "./src/execution-env.ts",
+    "./fuel": "./src/fuel.ts",
     "./funding": "./src/funding.ts",
     "./financial-recovery": "./src/financial-recovery.ts",
     "./sandbox": "./src/sandbox.ts",

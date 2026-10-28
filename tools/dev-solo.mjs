@@ -47,8 +47,12 @@ const secretsFile = join(state, 'database.json');
 if (!existsSync(secretsFile)) privateWrite(secretsFile, JSON.stringify({ adminPassword: randomBytes(32).toString('hex'),
   rolePassword: randomBytes(32).toString('hex'), jwtSecret: randomBytes(48).toString('base64') }));
 const secrets = JSON.parse(readFileSync(secretsFile, 'utf8'));
-const localConfiguration = environment(join(root, '.env.local'));
-const sandboxMode = (process.env.SANDBOX_EXECUTION_MODE ?? localConfiguration.SANDBOX_EXECUTION_MODE ?? 'true') === 'true';
+const localConfiguration = { ...environment(join(root, '.env')), ...environment(join(root, '.env.local')) };
+const selectedMode = process.env.EXECUTION_ENV ?? localConfiguration.EXECUTION_ENV;
+if (selectedMode !== undefined && !['sandbox','live'].includes(selectedMode)) throw new Error('EXECUTION_ENV must be sandbox or live.');
+const legacyMode = process.env.SANDBOX_EXECUTION_MODE ?? localConfiguration.SANDBOX_EXECUTION_MODE;
+if (selectedMode && legacyMode !== undefined && (selectedMode === 'sandbox') !== (legacyMode === 'true')) throw new Error('Conflicting execution realms.');
+const sandboxMode = selectedMode ? selectedMode === 'sandbox' : (legacyMode ?? 'true') === 'true';
 const sandboxKeyFile = join(state, 'sandbox-key');
 if (sandboxMode && !existsSync(sandboxKeyFile)) privateWrite(sandboxKeyFile, randomBytes(48).toString('hex'));
 const children = [];
@@ -165,12 +169,12 @@ async function main() {
     } catch { if (!response.headersSent) response.writeHead(503); response.end(); }
   });
   await new Promise((done, reject) => { gateway.once('error', reject); gateway.listen(ports.gateway, '127.0.0.1', done); });
-  const serverEnv = { ...process.env, ...localConfiguration,
-    GAMBO_LOCAL_PROFILE: 'true', SANDBOX_EXECUTION_MODE: String(sandboxMode),
+  const serverEnv = { ...localConfiguration, ...process.env,
+    GAMBO_LOCAL_PROFILE: 'true', EXECUTION_ENV: sandboxMode ? 'sandbox' : 'live', SANDBOX_EXECUTION_MODE: String(sandboxMode),
     ...(sandboxMode ? { GAMBO_SANDBOX_JWT_SECRET: readFileSync(sandboxKeyFile, 'utf8') } : {}),
     SUPABASE_URL: `http://127.0.0.1:${ports.gateway}`, SUPABASE_SERVICE_ROLE_KEY: token,
     GAMBO_CLIENT_ORIGINS: `${appUrl},http://127.0.0.1:${ports.expo}`,
-    GAMBO_TRADING_ENABLED: 'false', GAMBO_EXITS_ENABLED: 'false', NODE_OPTIONS: '--max-old-space-size=768', NEXT_TELEMETRY_DISABLED: '1' };
+    GAMBO_TRADING_ENABLED: 'false', GAMBO_EXITS_ENABLED: 'false', NODE_ENV: 'development', NODE_OPTIONS: '--max-old-space-size=768', NEXT_TELEMETRY_DISABLED: '1' };
   launch('api', process.execPath, [join(root, 'node_modules/next/dist/bin/next'), 'dev', '--hostname', '127.0.0.1', '--port', String(ports.api)], serverEnv);
   // The user explicitly requested a running recovery worker. This is READ-ONLY
   // provider reconciliation on the empty local journal, never order submission.
@@ -179,13 +183,16 @@ async function main() {
   const clientEnv = {};
   for (const key of ['PATH','HOME','USER','LOGNAME','SHELL','TMPDIR','LANG','TERM','DEVELOPER_DIR','SDKROOT']) if (process.env[key]) clientEnv[key] = process.env[key];
   const clientConfiguration = environment(join(root, 'apps/client/.env.local'));
-  const publicKeys = new Set(['EXPO_PUBLIC_API_URL', 'EXPO_PUBLIC_LINK_ORIGIN', 'EXPO_PUBLIC_PRIVY_APP_ID', 'EXPO_PUBLIC_PRIVY_NATIVE_CLIENT_ID', 'EXPO_PUBLIC_WALLET_LINK_AUDIENCE', 'EXPO_PUBLIC_SANDBOX_EXECUTION_MODE']);
+  const publicKeys = new Set(['EXPO_PUBLIC_API_URL', 'EXPO_PUBLIC_LINK_ORIGIN', 'EXPO_PUBLIC_PRIVY_APP_ID', 'EXPO_PUBLIC_PRIVY_NATIVE_CLIENT_ID', 'EXPO_PUBLIC_WALLET_LINK_AUDIENCE', 'EXPO_PUBLIC_SANDBOX_EXECUTION_MODE', 'EXPO_PUBLIC_EXECUTION_ENV']);
   if (Object.keys(clientConfiguration).some((key) => !publicKeys.has(key))) throw new Error('Client env must contain approved public client configuration only.');
-  for (const key of publicKeys) if (process.env[key] !== undefined) clientConfiguration[key] = process.env[key];
+  for (const key of publicKeys) {
+    if (localConfiguration[key] !== undefined) clientConfiguration[key] = localConfiguration[key];
+    if (process.env[key] !== undefined) clientConfiguration[key] = process.env[key];
+  }
   Object.assign(clientEnv, clientConfiguration, { NODE_OPTIONS: '--max-old-space-size=1024', EXPO_NO_TELEMETRY: '1', BROWSER: 'none',
     // Use platform defaults: Android emulator 10.0.2.2; web/iOS simulator 127.0.0.1.
     // This loopback profile is not a reachable physical-device HTTPS deployment.
-    EXPO_PUBLIC_API_URL: '', EXPO_PUBLIC_SANDBOX_EXECUTION_MODE: String(sandboxMode) });
+    EXPO_PUBLIC_API_URL: sandboxMode ? '' : (clientConfiguration.EXPO_PUBLIC_API_URL || ''), EXPO_PUBLIC_EXECUTION_ENV: sandboxMode ? 'sandbox' : 'live', EXPO_PUBLIC_SANDBOX_EXECUTION_MODE: String(sandboxMode) });
   launch('expo', process.execPath, [join(root, 'node_modules/expo/bin/cli'), 'start', '--dev-client', '--web', '--host', 'localhost', '--port', String(ports.expo), '--max-workers', '1'],
     clientEnv, join(root, 'apps/client'));
   await waitFor(appUrl, 180000);

@@ -14,6 +14,7 @@ test-results-sandbox/
 *.tsbuildinfo
 .env*
 !.env.example
+!.env.production.example
 .DS_Store
 *.log
 # Signing, account credentials and local operational state never enter Git.

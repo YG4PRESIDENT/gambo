@@ -1,6 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
+import { clientSandboxMode } from '@gambo/core/execution-env';
 
-const prefix = process.env.EXPO_PUBLIC_SANDBOX_EXECUTION_MODE === 'true' ? 'gambo.sandbox.slip.v1' : 'gambo.slip.v1';
+const prefix = clientSandboxMode(process.env.EXPO_PUBLIC_EXECUTION_ENV, process.env.EXPO_PUBLIC_SANDBOX_EXECUTION_MODE) ? 'gambo.sandbox.slip.v1' : 'gambo.slip.v1';
 const pointerKey = `${prefix}.pointer`;
 const chunkSize = 1500; // ASCII bytes, comfortably below older 2 KiB Keychain limits.
 const maxChunks = 128;

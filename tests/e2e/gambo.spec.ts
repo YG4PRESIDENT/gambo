@@ -109,4 +109,12 @@ test('invalid public link returns 404 and execution endpoint stays disabled', as
   const execution = await request.post('/api/execute', { data: { region: 'anything', order: 'anything' } });
   expect(execution.status()).toBe(409);
   expect((await execution.json()).code).toBe('LIVE_TRADING_NOT_CONNECTED');
+  const liveness = await request.get('/api/health/live');
+  expect(liveness.ok()).toBe(true); expect((await liveness.json()).scope).toBe('process-liveness');
+  const readiness = await request.get('/api/health/readiness');
+  expect(readiness.status()).toBe(503);
+  const health = (await readiness.json()).data;
+  expect(health.ready).toBe(false); expect(health.database.migrations.expected).toBe(16);
+  expect(health.venue_execution.credentialAcceptanceVerified).toBe(false);
+  expect(health.kalshi_feed.liveModelFallback).toBe(false);
 });

@@ -1,68 +1,77 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { z } from '@gambo/core/validation';
 import { bestAskFromBids, edgeBps, type SharpEdge } from '@gambo/core/supertake';
+import { parseUnits } from '@gambo/core/money';
 import { legKey } from '@gambo/core/bets';
 import type { SandboxPricedLeg } from '@gambo/core/sandbox';
-
-const origin = 'https://api.elections.kalshi.com/trade-api/v2';
-const marketSchema = z.object({ ticker: z.string().regex(/^[A-Z0-9-]{1,120}$/), title: z.string(),
-  rules_primary: z.string(), rules_secondary: z.string().optional(), status: z.string(), updated_time: z.string().optional() });
-export type ReferencePair = { legKey: string; ticker: string; side: 'yes' | 'no'; polymarketRulesHash: string; kalshiRulesHash: string; reviewRef: string };
-// No fuzzy title/team match is accepted as identical settlement. Populate only after
-// reviewing fixture/stat/threshold/period/overtime/tie/cancellation across both venues.
-export const VERIFIED_REFERENCE_PAIRS: readonly ReferencePair[] = [];
-export const rulesHash = (rules: string) => createHash('sha256').update(rules).digest('hex');
-async function publicJson(path: string, transport: typeof fetch = fetch): Promise<unknown> {
-  const response = await transport(`${origin}${path}`, { redirect: 'error', signal: AbortSignal.timeout(6500), headers: { Accept: 'application/json' }, cache: 'no-store' });
-  if (!response.ok) throw new Error('Kalshi public feed unavailable.');
-  const reader = response.body?.getReader(); if (!reader) throw new Error('Empty public feed.');
-  const chunks: Uint8Array[] = []; let size = 0;
-  try { while (true) { const { done, value } = await reader.read(); if (done) break; size += value.length;
-    if (size > 2000000) { await reader.cancel(); throw new Error('Public reference bound exceeded.'); } chunks.push(value); } }
-  finally { reader.releaseLock(); }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+const origin='https://api.elections.kalshi.com/trade-api/v2';
+export const KALSHI_CACHE_MS=15000;
+const ticker=z.string().regex(/^[A-Z0-9-]{1,120}$/);
+const marketSchema=z.object({ticker,title:z.string(),event_ticker:z.string().optional(),subtitle:z.string().optional(),yes_sub_title:z.string().optional(),no_sub_title:z.string().optional(),
+  strike_type:z.string().optional(),custom_strike:z.record(z.string(),z.unknown()).optional(),floor_strike:z.number().nullable().optional(),cap_strike:z.number().nullable().optional(),
+  rules_primary:z.string(),rules_secondary:z.string().optional(),status:z.string(),close_time:z.string().optional(),expected_expiration_time:z.string().optional()});
+export type ReferencePair={legKey:string;ticker:string;side:'yes'|'no';polymarketRulesHash:string;kalshiRulesHash:string;reviewRef:string;
+  expiresAt?:string;polymarketTermsHash?:string;kalshiTermsHash?:string};
+export const VERIFIED_REFERENCE_PAIRS:readonly ReferencePair[]=[]; // Legacy fixture injection remains explicit; default production reads the reviewed file.
+export const rulesHash=(rules:string)=>createHash('sha256').update(rules).digest('hex');
+export function kalshiTermsHash(m:z.infer<typeof marketSchema>){return rulesHash(JSON.stringify({ticker:m.ticker,event:m.event_ticker,title:m.title,subtitle:m.subtitle,yes:m.yes_sub_title,no:m.no_sub_title,
+  strike:m.strike_type,custom:m.custom_strike,floor:m.floor_strike,cap:m.cap_strike,close:m.close_time,expiration:m.expected_expiration_time,rules:m.rules_primary,secondary:m.rules_secondary}));}
+const cache=new Map<string,{at:number;data:unknown}>(),pending=new Map<string,Promise<unknown>>();
+async function publicJson(path:string,transport:typeof fetch=fetch):Promise<unknown>{
+  const cached=cache.get(path);if(transport===fetch&&cached&&Date.now()-cached.at<KALSHI_CACHE_MS)return cached.data;
+  if(transport===fetch&&pending.has(path))return pending.get(path)!;
+  const work=(async()=>{
+    const response=await transport(`${origin}${path}`,{redirect:'error',signal:AbortSignal.timeout(6500),headers:{Accept:'application/json'},cache:'no-store'});
+    if(!response.ok)throw new Error('Kalshi public feed unavailable');const reader=response.body?.getReader();if(!reader)throw new Error('Empty public feed');
+    const chunks:Uint8Array[]=[];let size=0;try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>2000000){await reader.cancel();throw new Error('Public reference bound exceeded');}chunks.push(value);}}finally{reader.releaseLock();}
+    const data=JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+    if(transport===fetch){if(cache.size>=128)cache.delete(cache.keys().next().value!);cache.set(path,{at:Date.now(),data});}return data;
+  })();
+  if(transport!==fetch)return work;pending.set(path,work);try{return await work;}finally{pending.delete(path);}
 }
-let inventory: { at: number; result: { count: number; checkedAt: string; available: boolean } } | null = null;
-let pending: Promise<{ count: number; checkedAt: string; available: boolean }> | null = null;
-export async function kalshiFeedStatus() {
-  if (inventory && Date.now() - inventory.at < 60000) return inventory.result;
-  if (pending) return pending;
-  pending = (async () => {
-    let count = 0, available = false;
-    try {
-      const raw = await publicJson('/markets?limit=100&series_ticker=KXNFLGAME&status=open');
-      const parsed = z.object({ markets: z.array(marketSchema).max(100), cursor: z.string().optional() }).parse(raw);
-      count = parsed.markets.length; available = true;
-    } catch { /* Outage is not a live quote or a zero spread. */ }
-    const result = { count, checkedAt: new Date().toISOString(), available };
-    inventory = { at: Date.now(), result }; return result;
-  })().finally(() => { pending = null; });
-  return pending;
+const pairSchema=z.object({legKey:z.string().regex(/^[1-9]\d*:[1-9]\d*:[01]$/),ticker,side:z.enum(['yes','no']),polymarketRulesHash:z.string().regex(/^[a-f0-9]{64}$/),kalshiRulesHash:z.string().regex(/^[a-f0-9]{64}$/),
+  polymarketTermsHash:z.string().regex(/^[a-f0-9]{64}$/),kalshiTermsHash:z.string().regex(/^[a-f0-9]{64}$/),reviewRef:z.string().min(1).max(300),expiresAt:z.iso.datetime()}).strict();
+export async function reviewedReferencePairs():Promise<readonly ReferencePair[]>{
+  const path=process.env.KALSHI_REVIEWED_PAIRS_FILE??'config/kalshi-pairs.json';
+  if(!/^config\/[a-zA-Z0-9_-]+\.json$/.test(path))return [];
+  try{const bytes=await readFile(join(process.cwd(),'config',path.slice('config/'.length)));if(bytes.length>524288)return [];const pairs=z.array(pairSchema).max(200).parse(JSON.parse(bytes.toString('utf8')));
+    if(new Set(pairs.map((p)=>p.legKey)).size!==pairs.length)return [];return pairs.filter((p)=>Date.parse(p.expiresAt)>Date.now());}catch{return [];}
 }
-export async function compareKalshiLeg(leg: SandboxPricedLeg, options: { model: boolean; rules: string;
-  pairs?: readonly ReferencePair[]; transport?: typeof fetch; now?: number; executionAskPpm?: string }): Promise<SharpEdge> {
-  const now = options.now ?? Date.now(), key = legKey(leg);
-  const execution = options.executionAskPpm ? BigInt(options.executionAskPpm) : BigInt(leg.pricePpm) + 2000n < 1000000n ? BigInt(leg.pricePpm) + 2000n : 999999n;
-  if (execution <= 0n || execution >= 1000000n || (!options.model && !options.executionAskPpm)) throw new Error('Fresh execution price required for a real reference comparison.');
-  const base = { legKey: key, observedAt: new Date(now).toISOString(), executionAskPpm: execution.toString(), referenceFeeIncluded: false as const };
-  const pair = (options.pairs ?? VERIFIED_REFERENCE_PAIRS).find((item) => item.legKey === key && item.reviewRef && item.polymarketRulesHash === rulesHash(options.rules));
-  if (pair) try {
-    if (!/^[A-Z0-9-]{1,120}$/.test(pair.ticker)) throw new Error('Invalid reviewed ticker.');
-    const meta = z.object({ market: marketSchema }).parse(await publicJson(`/markets/${pair.ticker}`, options.transport)).market;
-    if (meta.ticker !== pair.ticker || !['active', 'open'].includes(meta.status)
-      || rulesHash(`${meta.rules_primary}\n${meta.rules_secondary ?? ''}`) !== pair.kalshiRulesHash) throw new Error('Reference settlement changed.');
-    const book = bestAskFromBids(await publicJson(`/markets/${pair.ticker}/orderbook?depth=20`, options.transport), pair.side);
-    if (!book) throw new Error('No executable-side reference level.');
-    return { ...base, source: 'kalshi', ticker: pair.ticker, referenceAskPpm: book.askPpm, improvementBps: edgeBps(execution.toString(), book.askPpm),
-      reason: 'Same-terms reviewed pair; top-of-book comparison, before reference fees/depth.', termsVerified: true };
-  } catch { /* Never reuse a stale book as a current Kalshi edge. */ }
-  if (options.model) {
-    const seed = Number.parseInt(rulesHash(key).slice(0, 6), 16), reference = execution + BigInt(18000 + seed % 24000);
-    const bounded = reference < 1000000n ? reference : 999999n;
-    return { ...base, source: 'model', ticker: null, referenceAskPpm: bounded.toString(), improvementBps: edgeBps(execution.toString(), bounded.toString()),
-      reason: 'Deterministic sandbox reference spread. Not a Kalshi observation.', termsVerified: false };
-  }
-  return { ...base, source: 'unavailable', ticker: null, referenceAskPpm: null, improvementBps: null, termsVerified: false,
-    reason: pair ? 'Fresh verified reference unavailable.' : 'No reviewed same-settlement Kalshi pair. Similar team names are not enough.' };
+const series={nfl:'KXNFLGAME',cfb:'KXNCAAFGAME',nba:'KXNBAGAME'} as const;
+/** Live candidate discovery is not settlement approval; names/dates never mint an arbitrage badge. */
+export async function kalshiInventory(competition:keyof typeof series='nfl',transport:typeof fetch=fetch){
+  const raw=await publicJson(`/markets?limit=100&series_ticker=${series[competition]}&status=open`,transport);
+  const data=z.object({markets:z.array(marketSchema).max(100),cursor:z.string().optional()}).parse(raw);
+  return {markets:data.markets,hasMore:!!data.cursor,competition,observedAt:new Date(Date.now()).toISOString(),settlementVerified:false as const};
+}
+let inventory:{at:number;result:{count:number;checkedAt:string;available:boolean}}|null=null;
+let statusPending:Promise<{count:number;checkedAt:string;available:boolean}>|null=null;
+export async function kalshiFeedStatus(){
+  if(inventory&&Date.now()-inventory.at<KALSHI_CACHE_MS)return inventory.result;if(statusPending)return statusPending;
+  statusPending=(async()=>{let count=0,available=false;try{const r=await kalshiInventory();count=r.markets.length;available=true;}catch{/* Unavailable, never zero-price authority. */}
+    const result={count,checkedAt:new Date().toISOString(),available};inventory={at:Date.now(),result};return result;})().finally(()=>{statusPending=null;});return statusPending;
+}
+export async function compareKalshiLeg(leg:SandboxPricedLeg,options:{model:boolean;rules:string;pairs?:readonly ReferencePair[];transport?:typeof fetch;now?:number;executionAskPpm?:string;polymarketTermsHash?:string;sharesUnits?:string}):Promise<SharpEdge>{
+  const now=options.now??Date.now(),key=legKey(leg),execution=options.executionAskPpm?BigInt(options.executionAskPpm):BigInt(leg.pricePpm)+2000n<1000000n?BigInt(leg.pricePpm)+2000n:999999n;
+  if(execution<=0n||execution>=1000000n||(!options.model&&!options.executionAskPpm))throw new Error('Fresh execution price required');
+  const base={legKey:key,observedAt:new Date(now).toISOString(),executionAskPpm:execution.toString(),referenceFeeIncluded:false as const};
+  const pairs=options.pairs??await reviewedReferencePairs();
+  const pair=pairs.find((p)=>p.legKey===key&&p.reviewRef&&p.polymarketRulesHash===rulesHash(options.rules)&&(!p.expiresAt||Date.parse(p.expiresAt)>now)
+    &&(!p.polymarketTermsHash||p.polymarketTermsHash===options.polymarketTermsHash));
+  if(pair)try{
+    ticker.parse(pair.ticker);const meta=z.object({market:marketSchema}).parse(await publicJson(`/markets/${pair.ticker}`,options.transport)).market;
+    if(meta.ticker!==pair.ticker||!['active','open'].includes(meta.status)||rulesHash(`${meta.rules_primary}\n${meta.rules_secondary??''}`)!==pair.kalshiRulesHash
+      ||(pair.kalshiTermsHash&&kalshiTermsHash(meta)!==pair.kalshiTermsHash))throw new Error('Reference terms changed');
+    const path=`/markets/${pair.ticker}/orderbook?depth=20`,book=bestAskFromBids(await publicJson(path,options.transport),pair.side);
+    if(!book)throw new Error('No executable-side reference level');
+    const enough=!options.sharesUnits||parseUnits(book.quantity)>=BigInt(options.sharesUnits);
+    return {...base,observedAt:new Date(options.transport?now:cache.get(path)?.at??now).toISOString(),source:'kalshi',ticker:pair.ticker,referenceAskPpm:book.askPpm,
+      improvementBps:enough?edgeBps(execution.toString(),book.askPpm):null,reason:enough?'Reviewed same-settlement reference; gross top-of-book comparison, not all-in arbitrage. Reference fees/depth beyond this level excluded.':'Reference size is insufficient for the reviewed shares; no payout advantage claimed.',termsVerified:true};
+  }catch{/* Expired, mismatched, thin or offline evidence is not reused. */}
+  if(options.model){const seed=Number.parseInt(rulesHash(key).slice(0,6),16),reference=execution+BigInt(18000+seed%24000),bounded=reference<1000000n?reference:999999n;
+    return {...base,source:'model',ticker:null,referenceAskPpm:bounded.toString(),improvementBps:edgeBps(execution.toString(),bounded.toString()),reason:'Explicit Sandbox reference model. Not a Kalshi observation.',termsVerified:false};}
+  return {...base,source:'unavailable',ticker:null,referenceAskPpm:null,improvementBps:null,termsVerified:false,reason:pair?'Fresh verified reference unavailable.':'No reviewed identical-settlement pair. Online name/date similarity is not arbitrage; live mode never substitutes a model.'};
 }
