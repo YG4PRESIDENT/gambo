@@ -82,6 +82,8 @@ Actual CI run [`40839009607`](https://github.com/YG4PRESIDENT/gambo/actions/runs
 
 Follow-up [`40842305949`](https://github.com/YG4PRESIDENT/gambo/actions/runs/40842305949) on `15c8f68` again passed API/worker/Sandbox checks and **successfully built the separate Expo/nginx web image** (`sha256:ba0a543410b19f3ec946a843b92d76f7017fdffa3517e7f1a536105326b6adb9`). Its immediate first GET returned empty during startup, so overall CI was still red/native jobs skipped. The startup smoke now waits with bounded **GET-only** retries, verifies the container is non-root, and prints credential-free web startup logs on failure. This does not retry a payment, provider invocation, signing action or order.
 
+Run [`40845633641`](https://github.com/YG4PRESIDENT/gambo/actions/runs/40845633641) on `7ac5288` passed both actual images/runtime checks, including non-root web/SPA and deliberate API/association 404s, plus **170 source checks, 14 Sandbox, 12 ordinary Expo and 12/14 legacy journeys**. The remaining two legacy cases correctly observed **20 migrations**, but retained their historical **16** assertion. That exact-count assertion is updated to 20; financial readiness remains explicitly required **false/503**, credential acceptance false and no model-arbitrage fallback. No test is skipped or safety assertion weakened. Native jobs remain unclaimed until actual compilation.
+
 ### Current evidence
 
 - **170 source/SDK/cryptographic/PostgreSQL checks pass**, no skips/failures; backend/native/web types and lint pass. Recorded provider/schema/receipt fixtures are not actual provider/payment acceptance.

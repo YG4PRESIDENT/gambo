@@ -114,7 +114,7 @@ test('invalid public link returns 404 and execution endpoint stays disabled', as
   const readiness = await request.get('/api/health/readiness');
   expect(readiness.status()).toBe(503);
   const health = (await readiness.json()).data;
-  expect(health.ready).toBe(false); expect(health.database.migrations.expected).toBe(16);
+  expect(health.ready).toBe(false); expect(health.database.migrations.expected).toBe(20);
   expect(health.venue_execution.credentialAcceptanceVerified).toBe(false);
   expect(health.kalshi_feed.liveModelFallback).toBe(false);
 });
