@@ -32,13 +32,15 @@ jobs:
       - name: Current Expo peer compatibility
         working-directory: apps/client
         run: npx --no-install expo install --check
+      - name: Install browser verification runtime
+        run: npx --no-install playwright install --with-deps chromium
       - name: Compile current native Hermes and web JavaScript graphs
         env:
           NODE_ENV: production
           EXECUTION_ENV: live
           EXPO_PUBLIC_API_URL: https://api.example.invalid
         run: npm run client:build -- --platform all --max-workers 2 --output-dir /tmp/gambo-platform-export
-      - name: Actual Node Docker image and API + durable worker smoke
+      - name: Actual Docker API + durable worker lifecycle and isolated Sandbox browser journeys
         env:
           GAMBO_CI_CONTAINER_SMOKE: 'true'
         run: |
@@ -46,8 +48,6 @@ jobs:
           node tools/verify-container.mjs gambo-verify:$GITHUB_SHA
       - name: Actual primary Expo web image
         run: docker build --file Dockerfile.client --build-arg EXPO_PUBLIC_API_URL=https://api.example.invalid --tag gambo-web-verify:$GITHUB_SHA .
-      - name: Install browser verification runtime
-        run: npx --no-install playwright install --with-deps chromium
       - name: Ordinary Expo and production-backed legacy browser journeys
         run: npm run test:e2e:client && npm run test:e2e
   android:
