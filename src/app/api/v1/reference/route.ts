@@ -27,7 +27,6 @@ export async function GET(request: Request) {
     const rows = (executions.data ?? []).map((row) => schema.parse(row.payload));
     const references = [];
     for (const key of quote.legKeys) {
-      if (!pairs.some((pair) => pair.legKey === key)) continue;
       const [eventId, marketId, outcome] = key.split(':');
       const leg = legSchema.parse({ eventId, marketId, outcomeIndex: Number(outcome) });
       const event = await getCatalogEvent(leg.eventId), market = event?.markets.find((m) => m.id === leg.marketId), side = market?.outcomes.find((o) => o.index === leg.outcomeIndex);
@@ -35,9 +34,9 @@ export async function GET(request: Request) {
       if (!market?.rules || !side || !row) continue;
       const amount = BigInt(row.singleEvidence.expectedTakerAmount), executionAskPpm = ((BigInt(row.principalUnits) * 1000000n + amount - 1n) / amount).toString();
       references.push(await compareKalshiLeg({ ...leg, label: market.question, pricePpm: executionAskPpm, source: 'live-reference' },
-        { model: false, rules: market.rules, executionAskPpm, pairs, sharesUnits: row.singleEvidence.expectedTakerAmount, polymarketTermsHash: event ? polymarketTermsHash(event,market,leg.outcomeIndex) : undefined }));
+        { model: false, rules: market.rules, executionAskPpm, pairs, sharesUnits: row.singleEvidence.expectedTakerAmount, event: event ?? undefined, market, polymarketTermsHash: event ? polymarketTermsHash(event,market,leg.outcomeIndex) : undefined }));
     }
     if (Date.parse(quote.expiresAt) <= Date.now()) throw new ApiError(409, 'QUOTE_EXPIRED', 'Execution terms expired during this reference read.');
-    return apiSuccess({ references, reason: references.length ? 'Execution-effective price vs same-terms top-of-book reference; reference fees/depth excluded.' : 'No reviewed same-settlement Kalshi pairs. No edge was fabricated.' });
+    return apiSuccess({ references, reason: references.some((reference) => reference.termsVerified) ? 'Execution-effective price vs same-terms top-of-book reference; reference fees/depth excluded.' : 'Automatic canonical comparison found no currently verified same-settlement reference. Different rules and unrecognized terms do not become an edge.' });
   });
 }

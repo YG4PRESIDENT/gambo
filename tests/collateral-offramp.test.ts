@@ -94,12 +94,17 @@ test('unwrap policy binds independent acceptance to the exact wallet, output net
     route: 'polymarket-global', country: 'CA', usState: null, providerEvidenceRef: 'fixture', operatorEvidenceRef: 'fixture',
     deploymentEvidenceRef: 'fixture', sanctionsEvidenceRef: 'fixture', checkedAt: now, expiresAt: now + 60000,
     feePolicy: null, sponsorshipApprovalId: 'fixture', minimumConfirmations: 128,
+    walletBinding: { ownerDid: 'did:privy:fixture-only', walletId: wallet.id, ownerEoa: wallet.ownerEoa, depositWallet: wallet.depositWallet, chainId: 137 },
     withdrawalDestination: { walletId: wallet.id, depositWallet: wallet.depositWallet, recipient: terms.recipient,
       amountUnits: terms.amountUnits, chainId: 137, offramp: COLLATERAL_OFFRAMP, outputAsset: POLYGON_USDCE, acceptanceEvidenceRef: 'fixture-only' } };
   const query = { select() { return this; }, eq() { return this; }, order() { return this; }, limit() { return this; },
     async maybeSingle() { return { error: null, data: { owner_id: wallet.ownerId, action: 'withdraw', payload,
       checked_at: new Date(now).toISOString(), expires_at: new Date(now + 60000).toISOString() } }; } };
-  const policy = createNodeMoneyOutPolicy({ from: () => query } as unknown as SupabaseClient);
+  const policy = createNodeMoneyOutPolicy({ from: (table: string) => table === 'gambo_financial_assessments' ? query : {
+    select() { return this; }, eq() { return this; },
+    async single() { return { error: null, data: table === 'gambo_users' ? { privy_did: 'did:privy:fixture-only' } : { owner_eoa: wallet.ownerEoa, deposit_address: wallet.depositWallet, provisioning_status: 'ready' } }; },
+    async maybeSingle() { return { error: null, data: { owner_eoa: wallet.ownerEoa } }; },
+  } } as unknown as SupabaseClient);
   const input = { request: new Request('http://localhost/'), actor: { id: wallet.ownerId, did: 'did:privy:fixture-only' },
     wallet, action: 'withdraw' as const, purpose: terms.kind, destination: { recipient: terms.recipient, amountUnits: terms.amountUnits } };
   assert.equal((await policy.assess(input)).evidence?.decision, 'allow');

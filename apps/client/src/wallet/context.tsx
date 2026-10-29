@@ -2,7 +2,6 @@ import { createContext, useContext, type ReactNode } from 'react';
 import { validateFundingPlan, type FundingPlan, type SigningChallenge, type TradeReview } from '@gambo/core/signing';
 import type { WalletLinkChallenge, WalletLinkReview } from '@gambo/core/account';
 import type { SellChallenge } from '@gambo/core/sell-signing';
-import type { FuelReview } from '@gambo/core/fuel';
 import type { ExitQuote } from '@gambo/core/exits';
 import type { WalletActionChallenge, WalletActionReview } from '@gambo/core/wallet-actions';
 
@@ -28,8 +27,6 @@ export type WalletAdapter = {
   signReviewedTrade(challenge: SigningChallenge, review: TradeReview): Promise<string>;
   signReviewedSell(challenge: SellChallenge, review: ExitQuote): Promise<string>;
   signWalletAction(challenge: WalletActionChallenge, review: WalletActionReview): Promise<string>;
-  /** Approved web digital-goods USDC checkout only; not a wagering deposit or native store bypass. */
-  payFuel?(review: FuelReview): Promise<string>;
   signerStatus: SignerStatus;
   ensurePersonalWallet(): Promise<void>;
   createPersonalWallet(): Promise<void>;

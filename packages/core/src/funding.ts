@@ -61,6 +61,12 @@ export const storedFundingPlanSchema = moneyPlanSchema.refine((v) => v.kind === 
   && v.legs.at(-1)?.outputAsset.kind === 'crypto', 'Funding must deliver to the personal wallet');
 export type MoneyAsset = z.infer<typeof moneyAssetSchema>;
 export type MoneyPlan = z.infer<typeof moneyPlanSchema>;
+/** UI dollar caps use six decimals; provider fiat quotes may use cents. No rounding or guessed FX. */
+export function fundingDollarCap(plan: Pick<MoneyPlan,'debitAsset'|'maxDebitUnits'>): string {
+  const asset = plan.debitAsset;
+  if (!(asset.kind === 'fiat' && asset.currency === 'USD' || asset.kind === 'crypto' && asset.chainId === 137 && asset.contract.toLowerCase() === '0x3c499c542cef5e3811e1192ce70d8cc03d5c3359') || asset.decimals > 6) throw new Error('An exact USD/native-USDC funding cap is required; no FX was inferred.');
+  return (BigInt(unitsSchema.parse(plan.maxDebitUnits)) * 10n ** BigInt(6 - asset.decimals)).toString();
+}
 export function sameMoneyAsset(a: MoneyAsset, b: MoneyAsset): boolean {
   return a.kind === 'crypto' && b.kind === 'crypto'
     ? a.chainId === b.chainId && a.contract.toLowerCase() === b.contract.toLowerCase() && a.decimals === b.decimals

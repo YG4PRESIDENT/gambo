@@ -10,6 +10,7 @@
     "./exits": "./src/exits.ts",
     "./execution-env": "./src/execution-env.ts",
     "./fuel": "./src/fuel.ts",
+    "./fuel-wallet": "./src/fuel-wallet.ts",
     "./funding": "./src/funding.ts",
     "./financial-recovery": "./src/financial-recovery.ts",
     "./sandbox": "./src/sandbox.ts",
@@ -28,6 +29,7 @@
     "./bets": "./src/bets.ts",
     "./markets": "./src/markets.ts",
     "./money": "./src/money.ts",
+    "./ledger": "./src/ledger.ts",
     "./validation": "./src/validation.ts",
     "./sell-signing": "./src/sell-signing.ts",
     "./signing": "./src/signing.ts"

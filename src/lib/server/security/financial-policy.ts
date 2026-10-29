@@ -21,6 +21,7 @@ export const financialAssessmentSchema = z.object({
   feePolicy: z.object({ sourceRef: ref, rounding: z.literal('aggregate-ceil-collateral'),
     builderRounding: z.literal('floor-bps-of-collateral') }).strict().nullable(),
   sponsorshipApprovalId: ref.nullable(), minimumConfirmations: z.number().int().min(1).max(1024),
+  walletBinding: z.object({ ownerDid: z.string().startsWith('did:privy:'), walletId: z.uuid(), ownerEoa: moneyAddressSchema, depositWallet: moneyAddressSchema, chainId: z.literal(137) }).strict().optional(),
   withdrawalDestination: z.object({ walletId: z.uuid(), depositWallet: moneyAddressSchema,
     recipient: moneyAddressSchema, amountUnits: positiveUnitsSchema, chainId: z.literal(137),
     offramp: z.literal(COLLATERAL_OFFRAMP), outputAsset: z.literal(POLYGON_USDCE), acceptanceEvidenceRef: ref }).strict().optional(),
@@ -73,6 +74,16 @@ export function createFinancialPolicy(db: SupabaseClient, options: { env?: Juris
       const fact=evaluateFinancialAssessment(data.payload,actor.id,action,options.env,options.now?.() ?? Date.now());
       if(data.owner_id!==fact.ownerId || data.action!==fact.action || Date.parse(data.checked_at)!==fact.checkedAt
         || Date.parse(data.expires_at)!==fact.expiresAt) throw new ApiError(503,'POLICY_EVIDENCE_MISMATCH','Policy evidence requires reconciliation.');
+      const binding = fact.walletBinding;
+      if (!binding) throw new ApiError(503,'POLICY_WALLET_BINDING_REQUIRED','A current issuer assessment must bind this exact owner DID, signer and personal wallet.');
+      const [user, wallet, link] = await Promise.all([
+        db.from('gambo_users').select('privy_did').eq('id',actor.id).single(),
+        db.from('gambo_wallets').select('owner_eoa,deposit_address,provisioning_status').eq('id',binding.walletId).eq('owner_id',actor.id).eq('chain_id',137).eq('signature_type',3).single(),
+        db.from('gambo_wallet_owner_links').select('owner_eoa').eq('owner_id',actor.id).eq('owner_eoa',binding.ownerEoa.toLowerCase()).maybeSingle(),
+      ]);
+      if (user.error || wallet.error || link.error || !link.data || user.data.privy_did !== binding.ownerDid
+        || wallet.data.owner_eoa.toLowerCase() !== binding.ownerEoa.toLowerCase() || wallet.data.deposit_address.toLowerCase() !== binding.depositWallet.toLowerCase()
+        || (action !== 'read' && wallet.data.provisioning_status !== 'ready')) throw new ApiError(403,'POLICY_WALLET_BINDING_CHANGED','Recover the exact assessed personal wallet; permissions cannot move to a replacement.');
       return fact;
     },
     async assessOpen(_request: Request, actor: Actor): Promise<PolicyEvidence> {

@@ -14,7 +14,8 @@ test('valid association documents bind the configured app and intended link path
   const apple = appleAssociation('ABC123DEF4','app.gambo.mobile',origin,origin);
   assert.equal(apple.status, 200);
   const a = await apple.json();
-  assert.deepEqual(a.applinks.details, [{ appID: 'ABC123DEF4.app.gambo.mobile', paths: ['/s/*'] }]);
+  assert.deepEqual(a.applinks.details, [{ appID: 'ABC123DEF4.app.gambo.mobile', paths: ['/s/*','/squad/*','/take/*'] }]);
+  assert.deepEqual(a.webcredentials.apps, ['ABC123DEF4.app.gambo.mobile']);
   const fingerprint = Array.from({length:32},()=> 'AB').join(':');
   const android = androidAssociation('app.gambo.mobile',fingerprint,origin,origin);
   assert.equal(android.status, 200);
@@ -22,4 +23,5 @@ test('valid association documents bind the configured app and intended link path
   assert.equal(d.target.package_name, 'app.gambo.mobile');
   assert.deepEqual(d.target.sha256_cert_fingerprints,[fingerprint]);
   assert.ok(d.relation.includes('delegate_permission/common.handle_all_urls'));
+  assert.ok(d.relation.includes('delegate_permission/common.get_login_creds'));
 });

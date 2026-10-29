@@ -18,8 +18,11 @@ export async function liveFuelAnalysis(actor:Actor,db:SupabaseClient,raw:unknown
   const user=await db.from('gambo_users').select('fuel_balance').eq('id',actor.id).single();
   if(user.error||user.data.fuel_balance<1)throw new ApiError(409,'FUEL_EMPTY','Top up Fuel before running another analysis.');
   const config=liveAiConfiguration();if(!config.enabled)throw new ApiError(503,'LIVE_ANALYSIS_UNAVAILABLE','Approved live compute is not configured. No Fuel was consumed.');
-  const result=await liveCopilot(input.input.text,await getMarketCatalog(),{reserve:async()=>{
-    const r=await db.rpc('gambo_reserve_ai',{p_id:input.id,p_daily:config.daily,p_minute:config.minute});return !r.error&&r.data===true;
+  const result=await liveCopilot(input.input.text,await getMarketCatalog(),{deepScan:input.kind==='deep_scan',reserve:async(slot)=>{
+    // Stable per-original-analysis/per-provider IDs: no replay can buy another model attempt.
+    const hex=createHash('sha256').update(`${input.id}:${slot}`).digest('hex');
+    const id=`${hex.slice(0,8)}-${hex.slice(8,12)}-4${hex.slice(13,16)}-a${hex.slice(17,20)}-${hex.slice(20,32)}`;
+    const r=await db.rpc('gambo_reserve_ai',{p_id:id,p_daily:config.daily,p_minute:config.minute});return !r.error&&r.data===true;
   }});
   if(result.engine==='catalog-copilot'||result.questions.length)throw new ApiError(503,'LIVE_ANALYSIS_UNCONFIRMED','Live analysis was not completed. Read the original analysis ID; no Fuel was consumed. Do not automatically create another ID.');
   const keys=(legs:readonly {eventId:string;marketId:string;outcomeIndex:number}[])=>legs.map((l)=>`${l.eventId}:${l.marketId}:${l.outcomeIndex}`).sort().join('|');

@@ -25,6 +25,7 @@ export async function refreshNodePortfolio(db: SupabaseClient, actor: Actor, sig
     if (!fact.purposes.includes('read_money')) throw new ApiError(403, 'PORTFOLIO_READ_NOT_PERMITTED', 'A separate money-read assessment is required.');
     const personal = await loadPersonalWallet(db, actor.id);
     if (!personal) return cached;
+    if (fact.walletBinding?.walletId !== personal.id) throw new Error('Portfolio READ assessment belongs to another wallet.');
     const signer = await db.from('gambo_wallets').select('owner_eoa').eq('id', personal.id).eq('owner_id', actor.id).single();
     if (signer.error || !signer.data?.owner_eoa) throw new Error('Verified original signer link required.');
     const link = await db.from('gambo_wallet_owner_links').select('owner_eoa').eq('owner_id', actor.id).eq('owner_eoa', signer.data.owner_eoa).maybeSingle();

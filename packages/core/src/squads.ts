@@ -13,15 +13,16 @@ export const squadEventSchema = z.object({ id: z.uuid(), sequence: z.number().in
   memberId: z.uuid(), displayName: z.string().min(1).max(24), createdAt: z.iso.datetime(), revision: z.number().int().positive(),
   receiptId: z.uuid().nullable(), stance: z.enum(['ride', 'fade']).nullable(), stakeUnits: unitsSchema, payoutUnits: unitsSchema,
   mode: z.enum(['single', 'combo', 'basket']).nullable(), legs: z.array(z.object({ leg: legSchema, label: z.string().max(500) }).strict()).max(10),
-  positionIds: z.array(z.uuid()).max(10), parentReceiptId: z.uuid().nullable() }).strict();
+  positionIds: z.array(z.uuid()).max(10), parentReceiptId: z.uuid().nullable(), executionState: z.enum(['partially_filled','filled']).optional() }).strict();
 export type SquadEvent = z.infer<typeof squadEventSchema>;
 export const squadMemberSchema = z.object({ id: z.uuid(), displayName: z.string().min(1).max(24), isCreator: z.boolean(),
-  stance: z.enum(['ride', 'fade']).nullable(), openPositions: z.number().int().nonnegative(), stakeUnits: unitsSchema,
-  markUnits: unitsSchema, returnedUnits: unitsSchema, pnlUnits: z.string().regex(/^-?\d+$/), updatedAt: z.iso.datetime() }).strict();
-export const squadRoomSchema = z.object({ realm: z.literal('sandbox'), id: z.uuid(), title: z.string().max(80), revision: z.number().int().positive(),
+  stance: z.enum(['ride', 'fade']).nullable(), openPositions: z.number().int().nonnegative().nullable(), stakeUnits: unitsSchema,
+  markUnits: unitsSchema.nullable(), returnedUnits: unitsSchema.nullable(), pnlUnits: z.string().regex(/^-?\d+$/).nullable(), updatedAt: z.iso.datetime() }).strict();
+export const squadRoomSchema = z.object({ realm: z.enum(['sandbox','live']), id: z.uuid(), title: z.string().max(80), revision: z.number().int().positive(),
   locked: z.boolean(), draft: squadDraftSchema, me: z.uuid().nullable(), creatorId: z.uuid(), members: z.array(squadMemberSchema).max(24),
   events: z.array(squadEventSchema).max(100), version: z.number().int().nonnegative(), multiplierPpm: positiveUnitsSchema.nullable(),
-  markSource: z.literal('sandbox-model'), shareUrl: z.url(), streamCursor: z.number().int().nonnegative() }).strict();
+  markSource: z.enum(['sandbox-model','venue-indicative','unavailable']), shareUrl: z.url(), streamCursor: z.number().int().nonnegative(),
+  memberCount: z.number().int().nonnegative().optional() }).strict();
 export type SquadRoom = z.infer<typeof squadRoomSchema>;
 /** Legwise opposition is NOT the complement of an all-must-hit Combo. */
 export function oppositeLegs(legs: readonly z.infer<typeof legSchema>[]) {

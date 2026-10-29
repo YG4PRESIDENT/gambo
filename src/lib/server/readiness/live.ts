@@ -6,6 +6,7 @@ import { nodeFinancialDatabase } from '../trading/runtime';
 import { liveAiConfiguration } from '../interpretation/live-copilot';
 import { kalshiFeedStatus, reviewedReferencePairs } from '../reference/kalshi';
 import { fuelCheckoutConfiguration } from '../fuel/runtime';
+import { canonicalDictionarySummary } from '../reference/canonical-sports';
 import { migrationManifest, migrationHistoryMatches } from '../../../../tools/lib/migrations.mjs';
 export async function databaseReadiness(){
   const expected=await migrationManifest();
@@ -42,11 +43,14 @@ export async function liveReadiness(){
   return {executionEnv:mode,scope:'runtime-evidence-not-financial-clearance',ready:false,
     database,auth_wallet,venue_execution,
     ai_copilot:{mode:ai.enabled?'live-adapter-configured':'catalog-fallback',provider:ai.provider,model:ai.provider?ai.model:null,liveResponseVerified:false,
-      reserveBeforeRequest:true,maxOutputTokens:ai.maxOutputTokens,dailyRequestLimit:ai.daily,minuteRequestLimit:ai.minute,providerPolicyAndBillingAcceptanceVerified:false},
+      reserveBeforeRequest:true,protocol:'fetch-only-open-weights',automaticFailover:true,interactivePrimaryDeadlineMs:ai.interactivePrimaryTimeoutMs,interactiveFallbackDeadlineMs:ai.interactiveFallbackTimeoutMs,latencyBenchmarked:false,maxOutputTokens:ai.maxOutputTokens,dailyRequestLimit:ai.daily,minuteRequestLimit:ai.minute,providerPolicyAndBillingAcceptanceVerified:false},
     kalshi_feed:{mode:feed.available?'live-public-v2':'unavailable',available:feed.available,observedMarkets:feed.count,checkedAt:feed.checkedAt,cacheMs:15000,reviewedSameSettlementPairs:pairs.length,
-      liveModelFallback:false,arbitrageGuaranteed:false},
-    fuel:{webCheckoutConfigured:fuel.enabled,nativeApproved:false,applePayApproved:false,credits:20,priceUnits:'4990000',asset:'native-Polygon-USDC',verifiedReceiptRequired:true},
-    blockers:['WALLET_DEPLOYMENT_APPROVAL_L2_ACCEPTANCE_UNFINISHED','TRUSTED_ACTION_POLICY_ISSUER_UNCONNECTED','ACCEPTED_FUNDING_AND_COMPLETE_ACCOUNTING_UNFINISHED',
-      'SUPPORTED_MONEY_OUT_AND_LIVE_RECEIPT_ACCEPTANCE_REQUIRED','PHYSICAL_NATIVE_AND_STORE_BILLING_ACCEPTANCE_REQUIRED','LIVE_SQUAD_EXECUTION_NOT_CONNECTED'],
+      canonicalNormalizer:true,dictionary:canonicalDictionarySummary(),liveModelFallback:false,arbitrageGuaranteed:false},
+    fuel:{checkoutConfigured:fuel.enabled,nativeWebBatchAdapterImplemented:true,approvalScope:'independently-issued-per-owner-wallet-asset-platform',nativeApproved:false,applePayApproved:false,credits:20,priceUnits:'4990000',assets:['native-Polygon-USDC','pUSD'],verifiedFinalizedReceiptRequired:true},
+    squads:{livePersistenceImplemented:true,atomicBuyRevisionBinding:true,nodeSse:true,supabaseBroadcastConfigured:!!process.env.GAMBO_REALTIME_JWT_SECRET,liveExitAttributionAndMarksComplete:false},
+    accounting:{immutableDoubleEntry:true,originalJournalWorker:true,completeExternalWalletHistory:false,ledgerIsSpendableBalance:false},
+    policyIssuer:{signedIntakeImplemented:true,configured:!!process.env.GAMBO_POLICY_ISSUER_ID&&!!process.env.GAMBO_POLICY_ISSUER_PUBLIC_KEY,applicationCanIssueAssessments:false},
+    blockers:['WALLET_DEPLOYMENT_APPROVAL_L2_EXECUTORS_UNFINISHED','TRUSTED_ISSUER_AND_PROVIDER_ACCEPTANCE_UNVERIFIED','ACCEPTED_FUNDING_AND_COMPLETE_EXTERNAL_ACCOUNTING_REQUIRED',
+      'SUPPORTED_MONEY_OUT_AND_LIVE_RECEIPT_ACCEPTANCE_REQUIRED','PHYSICAL_NATIVE_AND_STORE_BILLING_ACCEPTANCE_REQUIRED','LIVE_SQUAD_EXIT_ATTRIBUTION_AND_MARKS_UNFINISHED'],
     checkedAt:new Date().toISOString()};
 }

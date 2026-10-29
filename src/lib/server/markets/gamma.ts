@@ -18,6 +18,7 @@ const rawEventSchema = z.object({
   startTime: z.string().nullish(), live: z.boolean().nullish(), volume: z.number().finite().nullish(),
   series: z.array(z.object({ id: providerIdSchema })),
   sport: z.object({ sport: z.string() }).nullish(), markets: z.array(z.unknown()),
+  teams: z.array(z.object({ name: z.string(), ordering: z.string().nullish() })).optional(),
 });
 
 function stringArray(raw: unknown): string[] {
@@ -69,5 +70,7 @@ export function normalizeGammaEvent(raw: unknown, context: CompetitionContext): 
   if (!markets.length) return null;
   return catalogEventSchema.parse({ id: event.id, title: event.title, slug: event.slug,
     competition: competition.id, sport: competition.sport, startsAt: Number.isFinite(starts) ? new Date(starts).toISOString() : null,
-    live: event.live ?? null, volume: Math.max(event.volume ?? 0, 0), markets });
+    live: event.live ?? null, ...(event.teams?.length === 2 && event.teams.filter((t) => t.ordering === 'away').length === 1 && event.teams.filter((t) => t.ordering === 'home').length === 1
+      ? { fixture: { away: event.teams.find((t) => t.ordering === 'away')!.name, home: event.teams.find((t) => t.ordering === 'home')!.name, source: 'gamma-ordering' } } : {}),
+    volume: Math.max(event.volume ?? 0, 0), markets });
 }

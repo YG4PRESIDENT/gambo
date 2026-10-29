@@ -31,10 +31,10 @@ function weightsFromScores(scores: readonly bigint[]): number[] {
 export const sharpEdgeSchema = z.object({ legKey: z.string(), source: z.enum(['kalshi', 'model', 'unavailable']),
   ticker: z.string().nullable(), referenceAskPpm: unitsSchema.nullable(), executionAskPpm: positiveUnitsSchema,
   improvementBps: z.number().int().nullable(), observedAt: z.iso.datetime(), reason: z.string().max(500),
-  termsVerified: z.boolean(), referenceFeeIncluded: z.literal(false) }).strict();
+  termsVerified: z.boolean(), referenceFeeIncluded: z.literal(false), executionIsModel: z.boolean().optional() }).strict();
 export type SharpEdge = z.infer<typeof sharpEdgeSchema>;
 const copilotSelection = z.object({ leg: legSchema, label: z.string().max(500), weight: z.string() }).strict();
-export const copilotResultSchema = z.object({ engine: z.enum(['catalog-copilot', 'openai', 'gemini']), headline: z.string(), explanation: z.string(),
+export const copilotResultSchema = z.object({ engine: z.enum(['catalog-copilot', 'deepseek', 'glm']), headline: z.string(), explanation: z.string(),
   selections: z.array(copilotSelection).max(10), questions: z.array(z.string()).max(20), mentionedAmount: z.string().nullable(),
   recommendedMode: z.enum(['single', 'combo', 'basket']), alternatives: z.array(z.object({ id: z.string(), original: z.string(), explanation: z.string(), selection: copilotSelection }).strict()).max(10) }).strict();
 export type CopilotResult = z.infer<typeof copilotResultSchema>;

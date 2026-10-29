@@ -5,6 +5,7 @@ import { production } from '@polymarket/client';
 import { z } from '@gambo/core/validation';
 import { POLYGON_USDCE, COLLATERAL_OFFRAMP } from '@gambo/core/collateral-offramp';
 import type { WalletActionChallenge } from '@gambo/core/wallet-actions';
+import { FUEL_USDC } from '@gambo/core/fuel';
 import { walletSetupRequirements } from '../accounts/wallet';
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -16,12 +17,20 @@ export function verifyWalletActionLogs(challenge: WalletActionChallenge, logs: r
   const { review } = challenge, { contracts } = walletSetupRequirements();
   let out = 0n, delivered = 0n, burned = 0n, unwraps = 0;
   const approvals: bigint[] = [];
-  const burns = new Map<string, bigint>();
+  const burns = new Map<string, bigint>(); let fuelDebits = 0;
   if (new Set(logs.map((log) => log.logIndex)).size !== logs.length) throw new Error('Duplicate receipt log identity.');
   const burnContract = review.calls.some((call) => same(call.target, contracts.conditionalTokens)) ? contracts.conditionalTokens : contracts.positionManager;
   for (const log of logs) {
     if (log.removed || log.logIndex === null) throw new Error('Noncanonical receipt log.');
-    if (same(log.address, contracts.collateralToken)) {
+    if (review.terms.kind === 'fuel_purchase' && [contracts.collateralToken, FUEL_USDC, POLYGON_USDCE].some((asset) => same(log.address, asset))) {
+      let event; try { event = decodeEventLog({ abi: erc20Abi, data: log.data, topics: log.topics as [`0x${string}`, ...`0x${string}`[]] }); } catch { /* Non-transfer token metadata is not a debit. */ }
+      if (event?.eventName === 'Approval' && same(event.args.owner, review.depositWallet)) throw new Error('Fuel cannot grant an allowance.');
+      if (event?.eventName === 'Transfer' && same(event.args.from, review.depositWallet)) {
+        if (!same(log.address, review.terms.asset) || !same(event.args.to, review.terms.recipient)) throw new Error('Unreviewed Fuel debit or recipient.');
+        out += event.args.value; fuelDebits++;
+      }
+    }
+    if (same(log.address, contracts.collateralToken) && review.terms.kind !== 'fuel_purchase') {
       let event;
       try { event = decodeEventLog({ abi: erc20Abi, data: log.data, topics: log.topics as [`0x${string}`, ...`0x${string}`[]] }); } catch { /* May be the separately verified Unwrapped event. */ }
       if (review.terms.kind === 'unwrap_collateral_to_usdce' && event?.eventName === 'Approval' && same(event.args.owner, review.depositWallet)) {
@@ -72,7 +81,9 @@ export function verifyWalletActionLogs(challenge: WalletActionChallenge, logs: r
       for (const [id, units] of values) burns.set(id.toString(), (burns.get(id.toString()) ?? 0n) + units);
     }
   }
-  if (review.terms.kind === 'transfer_collateral_to_owner') {
+  if (review.terms.kind === 'fuel_purchase') {
+    if (out !== 4990000n || fuelDebits !== 1 || burns.size) throw new Error('Exact sole Fuel payment is unconfirmed.');
+  } else if (review.terms.kind === 'transfer_collateral_to_owner') {
     if (out !== BigInt(review.terms.amountUnits)) throw new Error('Exact personal collateral delivery is unconfirmed.');
   } else if (review.terms.kind === 'unwrap_collateral_to_usdce') {
     const expected = BigInt(review.terms.amountUnits);
@@ -100,6 +111,11 @@ export async function confirmedWalletActionReceipt(challenge: WalletActionChalle
   if (head < receipt.blockNumber || head - receipt.blockNumber + 1n < BigInt(minimum)
     || !block.hash || !same(block.hash, receipt.blockHash)
     || block.timestamp < BigInt(Math.floor(Date.parse(challenge.review.issuedAt) / 1000))) return null;
+  if (challenge.review.terms.kind === 'fuel_purchase') {
+    const finalized = await client.getBlock({ blockTag: 'finalized' });
+    if (!finalized.hash || finalized.number < receipt.blockNumber) return null;
+  }
   verifyWalletActionLogs(challenge, receipt.logs);
+  if ((await client.getBlock({ blockNumber: receipt.blockNumber })).hash !== receipt.blockHash) return null;
   return `137:${transactionHash.toLowerCase()}:${challenge.review.walletId}`;
 }

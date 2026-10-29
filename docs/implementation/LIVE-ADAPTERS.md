@@ -1,5 +1,7 @@
 # Live adapters and guarded production preparation
 
+**Historical checkpoint `1826db2`.** The OpenAI/Gemini transports and new EOA Fuel checkout described here are superseded/disabled by [the current open-weights/guarded-cutover pass](OPEN-WEIGHTS-CUTOVER.md). Preserve this document as that checkpoint's evidence, not current setup/acceptance instructions.
+
 Continues `51892f6`. This is **source-wired adapter/deployment preparation, not an accepted production cutover**. Populating keys does not finish wallet provisioning, independent eligibility/fees/sponsorship issuers, funding/conversion, complete accounting/off-ramp, live Squads, native store billing or physical/provider acceptance. The application must not claim 100% real-money readiness while those remain unfinished.
 
 ## 1. One execution realm

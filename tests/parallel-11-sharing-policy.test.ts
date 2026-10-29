@@ -50,7 +50,7 @@ test('HTTPS associations require a matching owner-verified origin as well as pub
   assert.equal(appleAssociation('ABC123DEF4', 'app.gambo.mobile', 'https://links.gambo.app', 'https://other.gambo.app').status, 503);
   const response = appleAssociation('ABC123DEF4', 'app.gambo.mobile', 'https://links.gambo.app', 'https://links.gambo.app');
   assert.equal(response.status, 200);
-  assert.deepEqual((await response.json()).applinks.details[0].paths, ['/s/*']);
+  assert.deepEqual((await response.json()).applinks.details[0].paths, ['/s/*','/squad/*','/take/*']);
   const fingerprint = Array.from({ length: 32 }, () => 'AB').join(':');
   assert.equal(androidAssociation('app.gambo.mobile', fingerprint).status, 503);
 });

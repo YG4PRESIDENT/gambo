@@ -4,6 +4,7 @@ import { moneyAddressSchema } from './funding';
 import { signatureSchema } from './signing';
 import { redemptionTargetSchema } from './redemption';
 import { collateralUnwrapCalls, collateralUnwrapTermsSchema } from './collateral-offramp';
+import { fuelWalletTermsSchema } from './fuel-wallet';
 
 const field = <N extends string, T extends string>(name: N, type: T) => z.object({ name: z.literal(name), type: z.literal(type) }).strict();
 export const walletCallSchema = z.object({ target: moneyAddressSchema, value: z.literal('0'),
@@ -24,6 +25,7 @@ export const walletActionTermsSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('transfer_collateral_to_owner'), asset: moneyAddressSchema,
     recipient: moneyAddressSchema, amountUnits: positiveUnitsSchema }).strict(),
   collateralUnwrapTermsSchema,
+  fuelWalletTermsSchema,
   z.object({ kind: z.literal('redeem_positions'), target: redemptionTargetSchema,
     positionKeys: z.array(z.string().min(1).max(100)).min(1).max(500),
     balances: z.array(z.object({ positionKey: z.string().min(1).max(100), units: positiveUnitsSchema }).strict()).min(1).max(500),
@@ -66,6 +68,12 @@ export function validateWalletActionChallenge(raw: unknown, expected: WalletActi
     if (review.calls.length !== 1 || review.terms.recipient.toLowerCase() !== review.ownerEoa.toLowerCase()
       || !call || call.target.toLowerCase() !== review.terms.asset.toLowerCase()
       || call.data.toLowerCase() !== transferCollateralData(review.terms.recipient, review.terms.amountUnits)) throw new Error('Transfer differs from the exact reviewed collateral and personal recipient.');
+  }
+  if (review.terms.kind === 'fuel_purchase') {
+    const terms = review.terms, call = review.calls[0];
+    if (review.calls.length !== 1 || !call || [review.ownerEoa, review.depositWallet, terms.asset].some((a) => a.toLowerCase() === terms.recipient.toLowerCase())
+      || call.target.toLowerCase() !== terms.asset.toLowerCase() || call.value !== '0'
+      || call.data.toLowerCase() !== transferCollateralData(terms.recipient, terms.amountUnits)) throw new Error('Fuel differs from the exact reviewed treasury, asset, pack or amount.');
   }
   if (review.terms.kind === 'unwrap_collateral_to_usdce') {
     const terms = review.terms, expectedCalls = collateralUnwrapCalls(terms);

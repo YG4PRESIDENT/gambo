@@ -95,6 +95,10 @@ export async function prepareSDKMoneyOut(input: { client: SecureClient; wallet: 
       recipientAddress: wallet.ownerEoa, metadata };
     expected = callsFromSDK([erc20TransferCall(request.tokenAddress as never, request.recipientAddress as never, request.amount)]);
     typedData = await captureBatch(await prepareErc20Transfer(client, request), client.account.signer);
+  } else if (terms.kind === 'fuel_purchase') {
+    expected = callsFromSDK([erc20TransferCall(terms.asset as never, terms.recipient as never, BigInt(terms.amountUnits))]);
+    typedData = await captureBatch(await prepareGaslessTransaction(client, { metadata,
+      calls: expected.map((call) => ({ to: call.target, value: 0n, data: call.data as `0x${string}` })) }), client.account.signer);
   } else if (terms.kind === 'unwrap_collateral_to_usdce') {
     expected = collateralUnwrapCalls(terms);
     typedData = await captureBatch(await prepareGaslessTransaction(client, { metadata,

@@ -34,5 +34,5 @@ const groups = {
 for (const [label, names] of Object.entries(groups)) console.log(`${label}: ${names.every((name) => Boolean(backend[name])) ? 'values present, NOT verified' : 'setup pending'}`);
 console.log(`Privy native client: ${['EXPO_PUBLIC_PRIVY_APP_ID', 'EXPO_PUBLIC_PRIVY_NATIVE_CLIENT_ID'].every((name) => Boolean(client[name])) ? 'public IDs present, NOT verified' : 'setup pending'}`);
 console.log(`Server credential vault: ${Boolean(backend.GAMBO_CREDENTIALS_ENCRYPTION_KEY) ? 'local key present, no venue credentials assumed' : 'setup pending'}`);
-if (Object.keys(client).some((name) => /SECRET|PRIVATE_KEY|SERVICE_ROLE|ENCRYPTION_KEY|PASSWORD|POLY_BUILDER|OPENAI_API_KEY|SUPABASE/.test(name))) throw new Error('A server-secret variable was found in client configuration. Values were not printed.');
+if (Object.keys(client).some((name) => /SECRET|PRIVATE_KEY|SERVICE_ROLE|ENCRYPTION_KEY|PASSWORD|POLY_BUILDER|API_KEY|SUPABASE/.test(name))) throw new Error('A server-secret variable was found in client configuration. Values were not printed.');
 console.log('Configuration presence only. No provider contacted; no account, remote SQL, billing, deployment or financial action enabled.');

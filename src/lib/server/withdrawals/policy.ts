@@ -2,12 +2,20 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ApiError } from '../api-v1';
 import { createFinancialPolicy } from '../security/financial-policy';
+import { commerceAssessment } from '../fuel/commerce';
 import type { MoneyOutPolicyAdapter } from './runtime';
 
 export function createNodeMoneyOutPolicy(db:SupabaseClient):MoneyOutPolicyAdapter{
   const policy=createFinancialPolicy(db);
   return {async assess({actor,action,purpose,wallet,destination}){
+    if (action === 'withdraw' && purpose === 'fuel_purchase') {
+      if (!destination?.asset || !destination.platform || !destination.commerceAssessmentId) throw new ApiError(403,'FUEL_COMMERCE_EVIDENCE_REQUIRED','Review the exact compute pack and billing platform.');
+      const fact = await commerceAssessment(db, actor, wallet, { asset: destination.asset, platform: destination.platform, assessmentId: destination.commerceAssessmentId });
+      if (fact.recipient.toLowerCase() !== destination.recipient.toLowerCase() || fact.amountUnits !== destination.amountUnits) throw new ApiError(403,'FUEL_COMMERCE_BINDING_CHANGED','Exact merchant or price changed.');
+      return { evidence: { ownerId: actor.id, action, decision: 'allow', checkedAt: fact.checkedAt, expiresAt: fact.expiresAt, source: 'server-policy-adapter' }, sponsorshipApprovalId: fact.sponsorshipApprovalId, minimumConfirmations: fact.minimumConfirmations };
+    }
     const fact=await policy.assess(actor,action);
+    if (fact.walletBinding?.walletId !== wallet.id) throw new ApiError(403,'POLICY_WALLET_BINDING_CHANGED','This purpose assessment belongs to another original wallet.');
     const required=action==='read'?'read_money':purpose;
     if(!fact.purposes.some((value)=>value===required))throw new ApiError(403,'MONEY_PURPOSE_NOT_PERMITTED','This assessment does not permit the requested money purpose.');
     if (action === 'withdraw' && purpose === 'unwrap_collateral_to_usdce') {

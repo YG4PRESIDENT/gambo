@@ -3,6 +3,8 @@ import { executionEnvironment } from '@gambo/core/execution-env';
 import { recoverFuelPurchases } from '../src/lib/server/fuel/runtime';
 import { nodeFinancialDatabase } from '../src/lib/server/trading/runtime';
 import { runNodeFinancialRecovery } from '../src/lib/server/operations/worker';
+import { reconcileFinancialLedger } from '../src/lib/server/accounting/ledger';
+import { publishLiveSquadReceipts } from '../src/lib/server/squads/live';
 
 // Full Node 24 process, never an HTTP request poller or an execution retry queue.
 // One finite tick by default. --watch is an explicitly launched read-only worker;
@@ -18,7 +20,9 @@ if(process.env.GAMBO_RECONCILIATION_ENABLED!=='true'){
   do{
     try{const result=await runNodeFinancialRecovery(db,{enabled:true,limit:5});
       const fuelInspected=executionEnvironment(process.env)==='live'?await recoverFuelPurchases(db):0;
-      console.log(JSON.stringify({...result,fuelInspected}));}
+      const ledgerInspected=executionEnvironment(process.env)==='live'?await reconcileFinancialLedger(db):0;
+      const squadInspected=executionEnvironment(process.env)==='live'?await publishLiveSquadReceipts(db):0;
+      console.log(JSON.stringify({...result,fuelInspected,ledgerInspected,squadInspected}));}
     catch{console.error(JSON.stringify({code:'RECOVERY_TICK_UNCONFIRMED',mayResubmit:false}));if(!watch)process.exitCode=1;}
     if(watch&&!stop.signal.aborted)try{await setTimeout(30000,undefined,{signal:stop.signal});}catch{/* stop after bounded current reads */}
   }while(watch&&!stop.signal.aborted);

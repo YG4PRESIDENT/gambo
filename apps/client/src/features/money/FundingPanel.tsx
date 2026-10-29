@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
-import { storedFundingPlanSchema, type MoneyPlan } from '@gambo/core/funding';
+import { Platform, Text, TextInput, View } from 'react-native';
+import type { FuelWalletTerms } from '@gambo/core/fuel-wallet';
+import { fundingDollarCap, storedFundingPlanSchema, type MoneyPlan } from '@gambo/core/funding';
 import { parseUnits } from '@gambo/core/money';
 import { apiV1Request } from '../../api';
 import { assetAmount } from '../../presentation/money';
@@ -9,12 +10,12 @@ import { useGamboWallet } from '../../wallet/useGamboWallet';
 import { useGamboFunding } from '../../wallet/useGamboFunding';
 import { clearQuote } from '../../state/slip';
 
-export function FundingPanel() {
+export function FundingPanel({ purpose = 'wagering', asset }: { purpose?: 'wagering' | 'fuel'; asset?: FuelWalletTerms['asset'] } = {}) {
   const wallet = useGamboWallet(), funding = useGamboFunding();
   const scope = `${wallet.authenticated}:${wallet.userId}:${wallet.address}`;
   const current = useRef(scope);
   useLayoutEffect(() => { current.current = scope; });
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(purpose === 'fuel' ? '4.99' : '');
   const [review, setReview] = useState<{ scope: string; plan: MoneyPlan } | null>(null);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -34,10 +35,10 @@ export function FundingPanel() {
       if (!wallet.authenticated) { await wallet.login(); return; }
       const units = parseUnits(amount).toString(), token = await wallet.getAccessToken();
       if (!token || current.current !== key) throw new Error('Sign in again to review your personal funding route.');
-      const result = await apiV1Request<{ plan: unknown }>('/api/v1/funding', { token, body: { amountUnits: units } });
+      const result = await apiV1Request<{ plan: unknown }>('/api/v1/funding', { token, body: { amountUnits: units, purpose, platform: Platform.OS === 'web' ? 'web' : 'native', ...(asset ? { asset } : {}) } });
       if (current.current !== key) return;
       const next = storedFundingPlanSchema.parse(result.plan);
-      if (next.maxDebitUnits !== units) throw new Error('The funding debit differs from your exact requested amount.');
+      if (fundingDollarCap(next) !== units) throw new Error('The funding debit differs from your exact requested amount.');
       setNow(Date.now()); setReview({ scope: key, plan: next });
     } catch (error) { if (current.current === key) setNotice(error instanceof Error ? error.message : 'Funding is not ready. No provider was opened.'); }
     finally { inFlight.current = false; setBusy(false); }
@@ -52,7 +53,7 @@ export function FundingPanel() {
       // useDepositFunds/web or useFundWallet/native. No arbitrary address input.
       clearQuote(); // Funding interrupts review; a callback cannot revive purchase consent.
       await funding.fund(plan.id);
-      if (current.current === key) setNotice('Funding window closed. Verify actual collateral delivery before requesting fresh bet terms. No bet was authorized.');
+      if (current.current === key) setNotice('Funding window closed. Verify actual asset delivery before requesting fresh terms. No Fuel purchase or bet was authorized.');
     } catch (error) { if (current.current === key) setNotice(error instanceof Error ? error.message : 'Provider outcome is not verified. Do not repeat an uncertain payment.'); }
     finally { setReview(null); inFlight.current = false; setBusy(false); }
   }

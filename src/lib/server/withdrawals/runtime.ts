@@ -5,6 +5,8 @@ import { createPublicClient, type SecureClient } from '@polymarket/client';
 import { builderApiKey } from '@polymarket/client/node';
 import { z } from '@gambo/core/validation';
 import { positiveUnitsSchema } from '@gambo/core/money';
+import { fuelAssetSchema } from '@gambo/core/fuel-wallet';
+import { fuelWalletTerms } from '../fuel/commerce';
 import { moneyAddressSchema } from '@gambo/core/funding';
 import { readVerifiedCollateralUnwrap } from './collateral-offramp';
 import { signatureSchema } from '@gambo/core/signing';
@@ -28,8 +30,9 @@ const unwrap = z.object({ action: z.literal('prepare'), kind: z.literal('unwrap_
   amountUnits: positiveUnitsSchema, recipientAddress: moneyAddressSchema, idempotencyKey: z.uuid() }).strict();
 const redeem = z.object({ action: z.literal('prepare'), kind: z.literal('redeem_positions'),
   target: redemptionTargetSchema, idempotencyKey: z.uuid() }).strict();
-const fingerprintSchema = z.union([transfer.omit({ idempotencyKey: true }), redeem.omit({ idempotencyKey: true }), unwrap.omit({ idempotencyKey: true })]);
-export const walletActionRequestSchema = z.union([transfer, redeem, unwrap,
+const fuel = z.object({ action: z.literal('prepare'), kind: z.literal('fuel_purchase'), asset: fuelAssetSchema, platform: z.enum(['web','ios','android']), idempotencyKey: z.uuid() }).strict();
+const fingerprintSchema = z.union([transfer.omit({ idempotencyKey: true }), redeem.omit({ idempotencyKey: true }), unwrap.omit({ idempotencyKey: true }), fuel.omit({ idempotencyKey: true })]);
+export const walletActionRequestSchema = z.union([transfer, redeem, unwrap, fuel,
   z.object({ action: z.literal('execute'), operationId: z.uuid(), signature: signatureSchema }).strict(),
   z.object({ action: z.literal('revoke'), operationId: z.uuid(), confirmRevokeUnused: z.literal(true) }).strict(),
   z.object({ action: z.literal('reconcile'), operationId: z.uuid() }).strict(),
@@ -42,7 +45,7 @@ export const walletActionRequestSchema = z.union([transfer, redeem, unwrap,
  */
 export interface MoneyOutPolicyAdapter {
   assess(input: { request: Request; actor: Actor; wallet: MoneyOutWallet; action: 'read' | 'withdraw'; purpose: string;
-    destination?: { recipient: string; amountUnits: string } }): Promise<{
+    destination?: { recipient: string; amountUnits: string; asset?: string; platform?: string; commerceAssessmentId?: string } }): Promise<{
     evidence: PolicyEvidence | null; sponsorshipApprovalId?: string; minimumConfirmations?: number;
   }>;
 }
@@ -71,7 +74,7 @@ export function createRuntimeWalletActions(request: Request, auth: { actor: Acto
   const { actor, db } = auth, store = options.store ?? walletActionStore(db), clock = options.now ?? Date.now;
   const wallet = options.wallet ?? ((id?: string) => ownedWallet(db, actor, id));
   async function assess(account: MoneyOutWallet, action: 'read' | 'withdraw', purpose: string,
-    destination?: { recipient: string; amountUnits: string }) {
+    destination?: { recipient: string; amountUnits: string; asset?: string; platform?: string; commerceAssessmentId?: string }) {
     const result = options.policy ? await options.policy.assess({ request, actor, wallet: account, action, purpose, destination }) : null;
     assertActionPolicy(action, actor.id, result?.evidence ?? null, clock());
     if (action === 'withdraw' && (!result?.sponsorshipApprovalId || !Number.isInteger(result.minimumConfirmations)
@@ -92,14 +95,14 @@ export function createRuntimeWalletActions(request: Request, auth: { actor: Acto
     if (!result || result.ownerId !== actor.id) throw new ApiError(404, 'WALLET_ACTION_NOT_FOUND', 'Original personal wallet action not found.');
     return result;
   }
-  async function assertTransferFunds(client: SecureClient, account: MoneyOutWallet, units: string) {
+  async function assertTransferFunds(client: SecureClient, account: MoneyOutWallet, units: string, asset: string = walletSetupRequirements().contracts.collateralToken) {
     const orders = await client.listOpenOrders({}, { retries: 0, timeout: 8000 }).firstPage();
     if (orders.items.length || orders.hasMore || orders.limitReached) throw new ApiError(409, 'OPEN_ORDERS_REQUIRE_RECONCILIATION', 'Reconcile existing open orders before transferring collateral. No order was canceled.');
     type RpcClient = { rpc: { ethCall(call: { to: string; data: `0x${string}` }, options: { timeout: number }): Promise<string> } };
     const rpc = (client as unknown as RpcClient).rpc;
-    const balance = await rpc.ethCall({ to: walletSetupRequirements().contracts.collateralToken,
+    const balance = await rpc.ethCall({ to: asset,
       data: `0x70a08231${account.depositWallet.slice(2).toLowerCase().padStart(64, '0')}` }, { timeout: 8000 });
-    if (!/^0x[\da-fA-F]{64}$/.test(balance) || BigInt(balance) < BigInt(units)) throw new ApiError(409, 'COLLATERAL_BALANCE_UNAVAILABLE', 'Fresh on-chain collateral is insufficient or unavailable.');
+    if (!/^0x[\da-fA-F]{64}$/.test(balance) || BigInt(balance) < BigInt(units)) throw new ApiError(409, 'COLLATERAL_BALANCE_UNAVAILABLE', 'Fresh unreserved balance in the exact reviewed asset is insufficient or unavailable. Review an independently accepted funding plan; a funding callback cannot buy Fuel or wagers.');
   }
   return {
     async read(id: string) { return walletActionView(await get(id)); },
@@ -142,12 +145,13 @@ export function createRuntimeWalletActions(request: Request, auth: { actor: Acto
         if (!await verifySDKMoneyOutSignature(original.challenge, input.signature)) throw new ApiError(403, 'WALLET_ACTION_SIGNATURE_INVALID', 'The exact personal owner signature is required.');
         const originalTerms = original.challenge.review.terms;
         const permission = await assess(account, 'withdraw', originalTerms.kind,
-          originalTerms.kind === 'unwrap_collateral_to_usdce' ? { recipient: originalTerms.recipient, amountUnits: originalTerms.amountUnits } : undefined);
+          originalTerms.kind === 'unwrap_collateral_to_usdce' || originalTerms.kind === 'fuel_purchase' ? { recipient: originalTerms.recipient, amountUnits: originalTerms.amountUnits,
+            ...(originalTerms.kind === 'fuel_purchase' ? { asset: originalTerms.asset, platform: originalTerms.platform, commerceAssessmentId: originalTerms.commerceAssessmentId } : {}) } : undefined);
         if (permission.sponsorshipApprovalId !== original.challenge.review.sponsorshipApprovalId) throw new ApiError(409, 'SPONSORSHIP_TERMS_CHANGED', 'Review the current purpose-specific sponsorship terms again.');
         const body = JSON.stringify(walletSubmissionEnvelope(original.challenge, input.signature));
         const sdk = await session(account, body);
         await checkSDKWalletDeployment(sdk.client, account);
-        if ('amountUnits' in originalTerms) await assertTransferFunds(sdk.client, account, originalTerms.amountUnits);
+        if ('amountUnits' in originalTerms) await assertTransferFunds(sdk.client, account, originalTerms.amountUnits, originalTerms.asset);
         if (originalTerms.kind === 'unwrap_collateral_to_usdce') await (options.unwrap ?? readVerifiedCollateralUnwrap)(originalTerms.recipient, originalTerms.amountUnits, originalTerms, clock());
         if (!await store.claim(actor.id, original.id)) {
           const current = await get(original.id);
@@ -174,18 +178,23 @@ export function createRuntimeWalletActions(request: Request, auth: { actor: Acto
         return walletActionView(previous);
       }
       const account = await wallet();
+      const fuelTerms = input.kind === 'fuel_purchase' ? await fuelWalletTerms(db, actor, account, input) : null;
       const permission = await assess(account, 'withdraw', input.kind,
-        input.kind === 'unwrap_collateral_to_usdce' ? { recipient: input.recipientAddress, amountUnits: input.amountUnits } : undefined);
+        fuelTerms ? { recipient: fuelTerms.recipient, amountUnits: fuelTerms.amountUnits, asset: fuelTerms.asset, platform: fuelTerms.platform, commerceAssessmentId: fuelTerms.commerceAssessmentId }
+          : input.kind === 'unwrap_collateral_to_usdce' ? { recipient: input.recipientAddress, amountUnits: input.amountUnits } : undefined);
       const sdk = await session(account);
       let terms: WalletActionReview['terms'];
       let positions;
-      if (input.kind === 'unwrap_collateral_to_usdce') {
+      if (input.kind === 'fuel_purchase' && fuelTerms) {
+        await assertTransferFunds(sdk.client, account, fuelTerms.amountUnits, fuelTerms.asset);
+        terms = fuelTerms;
+      } else if (input.kind === 'unwrap_collateral_to_usdce') {
         await assertTransferFunds(sdk.client, account, input.amountUnits);
         terms = await (options.unwrap ?? readVerifiedCollateralUnwrap)(input.recipientAddress, input.amountUnits, undefined, clock());
       } else if (input.kind === 'transfer_collateral_to_owner') {
         await assertTransferFunds(sdk.client, account, input.amountUnits);
         terms = { kind: input.kind, amountUnits: input.amountUnits, asset: walletSetupRequirements().contracts.collateralToken, recipient: account.ownerEoa };
-      } else {
+      } else if (input.kind === 'redeem_positions') {
         const snapshot = await loadOwnedSnapshot(db, account);
         const age = snapshot ? clock() - Date.parse(snapshot.observedAt) : Infinity;
         if (!snapshot?.complete || age < 0 || age > 15000) throw new ApiError(409, 'REDEMPTION_SCOPE_UNAVAILABLE', 'A complete fresh reconciled wallet scope is required before redemption. Data API marks alone are not authority.');
@@ -195,6 +204,7 @@ export function createRuntimeWalletActions(request: Request, auth: { actor: Acto
         terms = { kind: input.kind, target: group.target, positionKeys: group.positionKeys,
           balances: positions.map((position) => ({ positionKey: position.key, units: position.ownedUnits })), balanceObservedAt: snapshot.observedAt };
       }
+      else throw new ApiError(400, 'WALLET_ACTION_TERMS_REQUIRED', 'Exact owned action terms are required.');
       const challenge = await prepareSDKMoneyOut({ client: sdk.client, wallet: account, id: randomUUID(), terms, sponsorshipApprovalId: permission.sponsorshipApprovalId!, positions, now: clock() });
       return walletActionView(await store.put(idempotencyKey, fingerprint, challenge));
     },

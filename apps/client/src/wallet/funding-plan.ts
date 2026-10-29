@@ -6,6 +6,6 @@ import type { FundingPlanResolver } from './context';
  * The server must revalidate this owned platform invocation, including conversion
  * and money-out acceptance. Current unconfigured runtime returns FUNDING_NOT_READY. */
 export const loadServerFundingPlan: FundingPlanResolver = async (id, token, platform) => {
-  const result = await apiV1Request<{ invocation: FundingPlan }>(`/api/v1/funding?planId=${encodeURIComponent(id)}&platform=${platform}`, { token });
+  const result = await apiV1Request<{ invocation: FundingPlan }>('/api/v1/funding', { token, body: { action: 'invoke', planId: id, platform } });
   return result.invocation;
 };

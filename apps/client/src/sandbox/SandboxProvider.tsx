@@ -9,6 +9,7 @@ import { clientSandboxMode } from '@gambo/core/execution-env';
 import { squadRoomSchema, type SquadRoom } from '@gambo/core/squads';
 import { ActionButton } from '../components/ActionButton';
 import { readSandboxStorage, writeSandboxStorage } from '../storage/sandbox';
+import { streamFetch } from '../features/squads/stream';
 
 const localSessionSchema = z.object({ privateKey: z.string().regex(/^0x[0-9a-f]{64}$/i).transform((v) => v as `0x${string}`).optional(),
   token: z.string().min(1).max(8192).optional(), source: z.enum(['live', 'practice']).optional(),
@@ -133,7 +134,7 @@ export function SandboxProvider({ children }: { children: ReactNode }) {
   async function streamRoom(id: string, signal: AbortSignal, onRoom: (room: SquadRoom) => void) {
     if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Invalid room ID.');
     const token = session.current.token;
-    const response = await fetch(`${apiBase()}/api/v1/sandbox/rooms/${id}/stream`, { redirect: 'error', signal, headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    const response = await streamFetch(`${apiBase()}/api/v1/sandbox/rooms/${id}/stream`, { redirect: 'error', signal, headers: token ? { Authorization: `Bearer ${token}` } : {} });
     if (!response.ok || !response.body) throw new Error('Room stream unavailable.');
     const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = '';
     try {

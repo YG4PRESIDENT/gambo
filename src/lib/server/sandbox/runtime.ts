@@ -15,6 +15,7 @@ import { assertSandboxRequest, sandboxActor as actor, sandboxDatabase as databas
 export { assertSandboxRequest } from './access';
 import { copilotTake } from './copilot';
 import { compareKalshiLeg, kalshiFeedStatus } from '../reference/kalshi';
+import { polymarketTermsHash } from '../reference/equivalence';
 import { sandboxMark } from '@gambo/core/sandbox-marks';
 import { readSquadRoom, squadWrite, assertRoomBinding } from './rooms';
 
@@ -31,8 +32,11 @@ async function readAccount(owner: string): Promise<SandboxAccount> {
 async function preview(input: z.infer<typeof draftInputSchema>, source: 'live' | 'practice'): Promise<SandboxPreview> {
   const value = sandboxPrice(input, await pricedSandboxLegs(input, source));
   const catalog = await sandboxCatalog(source);
-  const edges = await Promise.all(value.legs.map((leg) => compareKalshiLeg(leg, { model: true,
-    rules: catalog.catalog.events.find((event) => event.id === leg.eventId)?.markets.find((market) => market.id === leg.marketId)?.rules ?? '' })));
+  const edges = await Promise.all(value.legs.map((leg) => {
+    const event = catalog.catalog.events.find((event) => event.id === leg.eventId), market = event?.markets.find((market) => market.id === leg.marketId);
+    const fresh = catalog.source === 'live' && Date.now() - Date.parse(catalog.catalog.fetchedAt) < 15000;
+    return compareKalshiLeg(leg, { model: true, rules: market?.rules ?? '', ...(fresh && event && market ? { event, market, polymarketTermsHash: polymarketTermsHash(event,market,leg.outcomeIndex) } : {}) });
+  }));
   const principal = BigInt(value.principalUnits);
   const allocations = 'allocations' in value ? value.allocations : undefined;
   const edgeSaved = edges.reduce((sum, edge, i) => {

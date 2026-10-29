@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { PrivyProvider, usePrivy, useWallets, useDepositFunds, useCreateWallet } from '@privy-io/react-auth';
 import { polygon } from 'viem/chains';
-import { requestFuelPayment } from '@gambo/core/fuel';
 import { requestReviewedSignature } from '@gambo/core/signing';
 import { requestWalletLinkSignature } from '@gambo/core/account';
 import { requestSellSignature } from '@gambo/core/sell-signing';
@@ -63,11 +62,6 @@ function WebBridge({ children, resolveFundingPlan }: { children: ReactNode; reso
       if (!embedded) throw new Error('Wallet is not ready');
       const provider = await providerForOwner();
       return requestSellSignature(challenge, review, embedded.address, (args) => provider.request(args));
-    },
-    async payFuel(review) {
-      if (!embedded) throw new Error('Original personal wallet is unavailable.');
-      const provider = await providerForOwner();
-      return requestFuelPayment(review, embedded.address, (args) => { assertCurrentSession(); return provider.request(args); });
     },
     async signWalletAction(challenge, review) {
       if (!embedded) throw new Error('Wallet is not ready');

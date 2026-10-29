@@ -18,7 +18,7 @@ export async function runNodeFinancialRecovery(db:SupabaseClient,options:{enable
   if(!enabled)return {enabled:false,buyInspected:0,sellInspected:0,walletInspected:0};
   const limit=z.number().int().min(1).max(5).parse(options.limit??5),policy=createFinancialPolicy(db);
   const buys=await runExecutionRecovery({enabled:true,limit,store:recoveryStore(db),provider:createNodeExecutionObserver(db,{policy}),
-    async authorizeRead(record){await policy.assess({id:record.ownerId},'read');}});
+    async authorizeRead(record){const fact=await policy.assess({id:record.ownerId},'read');if(fact.walletBinding?.walletId!==record.walletId)throw new Error('Original READ wallet assessment changed.');}});
   const sells=await runNodeSellRecovery(db,limit);
   const {data,error}=await db.rpc('gambo_lease_wallet_recovery',{p_limit:limit});
   if(error)throw new Error('Wallet recovery leases unavailable');

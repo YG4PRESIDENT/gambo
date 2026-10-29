@@ -16,17 +16,17 @@ const payer=`0x${'1'.repeat(40)}` as const,merchant=`0x${'2'.repeat(40)}` as con
 function review(){return fuelReviewSchema.parse({id:crypto.randomUUID(),ownerId:crypto.randomUUID(),ownerDid:'did:privy:fixture-only',ownerEoa:payer,merchant,chainId:137,asset:FUEL_USDC,
   amountUnits:FUEL_PACK_UNITS,credits:20,nonce:'3',gasLimit:'100000',maxFeePerGas:'30000000000',maxPriorityFeePerGas:'2000000000',startBlock:'9',
   issuedAt:new Date().toISOString(),expiresAt:new Date(Date.now()+120000).toISOString(),checkoutApprovalRef:'FIXTURE-CHECKOUT-NOT-LIVE-ACCEPTANCE'});}
-const env={EXECUTION_ENV:'live',OPENAI_API_KEY:'fixture-not-a-real-key',AI_USE_CASE_APPROVAL_REF:'fixture-only',AI_ACCOUNT_APPROVAL_REF:'fixture-only',AI_SPEND_APPROVAL_REF:'fixture-only'};
+const env={EXECUTION_ENV:'live',LLM_PRIMARY_BASE_URL:'https://primary.example.com/v1',LLM_PRIMARY_API_KEY:'fixture-not-a-real-key',AI_USE_CASE_APPROVAL_REF:'fixture-only',AI_ACCOUNT_APPROVAL_REF:'fixture-only',AI_SPEND_APPROVAL_REF:'fixture-only'};
 const event=normalizeGammaEvent(rawEvent(),{competition:'nfl',seriesId:'12185'})!;
 const catalog={source:'polymarket-gamma' as const,priceKind:'indicative' as const,fetchedAt:new Date().toISOString(),coverage:{eventEndDateMin:new Date().toISOString()},events:[event],unavailableCompetitions:[],truncatedCompetitions:[]};
-function responseFor(input:Record<string,unknown>,provider:'openai'|'gemini',bad=false){
-  const data=JSON.parse(String(provider==='openai'?input.input:((input.contents as {parts:{text:string}[]}[])[0]!.parts[0]!.text)));
+function responseFor(input:Record<string,unknown>,bad=false){
+  const data=JSON.parse((input.messages as {content:string}[])[1]!.content);
   const clauses=data.clauses.map((c:{id:string;candidates:{id:string;side:string;outcome:string}[]})=>{
     const selected=c.candidates.find((candidate)=>candidate.outcome==='Broncos')!;assert.ok(selected,'Fixture catalog supplied exact team outcomes');
     return {clauseId:c.id,candidateId:bad?'invented-market':selected.id,side:selected.side,question:null};
   });
   const text=JSON.stringify({clauses,recommendedMode:'SINGLE',commentary:'Exact fixture. Review the rules and your price.'});
-  return provider==='openai'?{status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]}:{candidates:[{finishReason:'STOP',content:{parts:[{text}]}}]};
+  return {choices:[{finish_reason:'stop',message:{content:text}}]};
 }
 
 test('execution mode fails closed on conflicts; public export cannot inherit server keys or publish Sandbox',()=>{
@@ -38,18 +38,17 @@ test('execution mode fails closed on conflicts; public export cannot inherit ser
   assert.throws(()=>publicClientEnvironment({EXECUTION_ENV:'sandbox',NODE_ENV:'production'}),/Sandbox/);
 });
 
-test('live Co-Pilot makes one bounded structured OpenAI/Gemini request; unknown IDs never become picks',async()=>{
-  for(const provider of ['openai','gemini'] as const){
-    let calls=0;const selectedEnv=provider==='openai'?env:{...env,OPENAI_API_KEY:undefined,GEMINI_API_KEY:'fixture-only-key'};
-    const transport:typeof fetch=async(url,options)=>{calls++;assert.ok(String(url).startsWith(provider==='openai'?'https://api.openai.com/':'https://generativelanguage.googleapis.com/'));
+test('live Co-Pilot uses one fetch-only structured model protocol; unknown IDs never become picks',async()=>{
+  for(const provider of ['deepseek','glm'] as const){
+    let calls=0;const selectedEnv=provider==='deepseek'?env:{...env,LLM_PRIMARY_API_KEY:undefined,LLM_FALLBACK_BASE_URL:'https://fallback.example.com/v1',LLM_FALLBACK_API_KEY:'fixture-only-key'};
+    const transport:typeof fetch=async(url,options)=>{calls++;assert.ok(String(url).startsWith(provider==='deepseek'?'https://primary.example.com/':'https://fallback.example.com/'));
       assert.ok(!String(url).includes('fixture-only-key'));assert.equal(options?.redirect,'error');const body=JSON.parse(String(options?.body));
-      assert.equal(provider==='openai'?body.max_output_tokens:body.generationConfig.maxOutputTokens,1500);
-      if(provider==='openai')assert.equal(body.text.format.strict,true);else assert.equal(body.generationConfig.responseFormat.text.mimeType,'APPLICATION_JSON');
-      return Response.json(responseFor(body,provider));};
+      assert.equal(body.max_tokens,1500);assert.equal(body.thinking.type,'disabled');assert.equal(body.response_format.type,'json_schema');assert.equal(body.response_format.json_schema.strict,true);
+      return Response.json(responseFor(body));};
     const result=await liveCopilot('Broncos win $30.000001',catalog,{env:selectedEnv,reserve:async()=>true,transport});
     assert.equal(calls,1);assert.equal(result.engine,provider);assert.equal(result.mentionedAmount,'30.000001');assert.equal(result.selections[0]!.leg.marketId,event.markets[0]!.id);
   }
-  const rejected=await liveCopilot('Broncos win',catalog,{env,reserve:async()=>true,transport:async(_url,options)=>Response.json(responseFor(JSON.parse(String(options?.body)),'openai',true))});
+  const rejected=await liveCopilot('Broncos win',catalog,{env,reserve:async()=>true,transport:async(_url,options)=>Response.json(responseFor(JSON.parse(String(options?.body)),true))});
   assert.equal(rejected.selections.length,0);assert.ok(rejected.questions.length);
 });
 
@@ -59,7 +58,7 @@ test('no keys, Sandbox, denied quota, malformed or offline AI return catalog wit
     assert.equal(result.engine,'catalog-copilot');assert.equal(calls,0);assert.equal(result.selections[0]!.leg.marketId,event.markets[0]!.id);
   }
   let calls=0;const offline=await liveCopilot('Broncos win',catalog,{env,reserve:async()=>true,transport:async()=>{calls++;throw new Error('fixture network timeout');}});
-  assert.equal(calls,1);assert.equal(offline.engine,'catalog-copilot');assert.equal(liveAiConfiguration({OPENAI_API_KEY:'fixture-only'}).enabled,false);
+  assert.equal(calls,1);assert.equal(offline.engine,'catalog-copilot');assert.equal(liveAiConfiguration({LLM_PRIMARY_API_KEY:'fixture-only'}).enabled,false);
   for(const amount of ['$20abc','$30.0000001','$20 each']){
     const invalid=await liveCopilot(`Broncos win ${amount}`,catalog,{env:{EXECUTION_ENV:'live'}});assert.equal(invalid.mentionedAmount,null);assert.ok(invalid.questions.length);
   }
@@ -121,7 +120,7 @@ test('Fuel SQL admits one wallet attempt, credits +20 once, preserves analysis i
     await assert.rejects(db.query('select gambo_confirm_fuel($1,$2,$3::jsonb)',[r.ownerId,r.id,JSON.stringify({...proof,finalized:false})]),/Verified original receipt/);
     for(let i=0;i<2;i++)await db.query('select gambo_confirm_fuel($1,$2,$3::jsonb)',[r.ownerId,r.id,JSON.stringify(proof)]);
     assert.equal((await db.query<{fuel_balance:number}>('select fuel_balance from gambo_users where id=$1',[r.ownerId])).rows[0]!.fuel_balance,25);
-    const action=crypto.randomUUID(),result={engine:'openai',heading:'FIXTURE',summary:'Fixture compute receipt, not live acceptance'};
+    const action=crypto.randomUUID(),result={engine:'deepseek',heading:'FIXTURE',summary:'Fixture compute receipt, not live acceptance'};
     for(let i=0;i<2;i++)await db.query('select gambo_consume_fuel($1,$2,$3,$4,$5::jsonb)',[r.ownerId,action,'deep_scan','fixture-input-hash',JSON.stringify(result)]);
     assert.equal((await db.query<{fuel_balance:number}>('select fuel_balance from gambo_users where id=$1',[r.ownerId])).rows[0]!.fuel_balance,24);
     const reservation=crypto.randomUUID();
@@ -135,7 +134,7 @@ test('Fuel SQL admits one wallet attempt, credits +20 once, preserves analysis i
 });
 
 test('remote migration plan is immutable and named-target/TLS guarded; it does not pretend keys equal deployed history',async()=>{
-  const manifest=await migrationManifest();assert.equal(manifest.length,16);assert.equal(migrationHistoryMatches(manifest,manifest),true);assert.equal(migrationHistoryMatches(manifest,manifest.slice(0,-1)),false);
+  const manifest=await migrationManifest();assert.equal(manifest.length,20);assert.equal(migrationHistoryMatches(manifest,manifest),true);assert.equal(migrationHistoryMatches(manifest,manifest.slice(0,-1)),false);
   const project='abcdefghijklmnopqrst',target={SUPABASE_URL:`https://${project}.supabase.co`,DATABASE_URL:`postgresql://postgres:fixture-password@db.${project}.supabase.co:5432/postgres`};
   const connection=namedDatabaseTarget(target,project,project);assert.equal(connection.PGSSLMODE,'verify-full');assert.equal(connection.PGHOST,`db.${project}.supabase.co`);
   assert.throws(()=>namedDatabaseTarget(target,project,'anotherproject'),/explicit/);assert.throws(()=>namedDatabaseTarget({...target,SUPABASE_URL:'https://different.supabase.co'},project,project),/do not match/);

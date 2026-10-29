@@ -4,6 +4,7 @@ node_modules/
 apps/client/dist/
 apps/client/ios/
 apps/client/android/
+apps/client/.link-evidence.json
 .next/
 out/
 coverage/
