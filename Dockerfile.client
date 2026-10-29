@@ -1,5 +1,6 @@
 FROM node:24.22.1-bookworm-slim AS build
 WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1
 COPY package.json package-lock.json ./
 COPY apps/client/package.json apps/client/package.json
 COPY packages/core/package.json packages/core/package.json

@@ -6,27 +6,28 @@ import{migrationManifest}from'./lib/migrations.mjs';
 if(process.env.GAMBO_CI_CONTAINER_SMOKE!=='true')throw new Error('Only the isolated ephemeral CI container fixture may run this command.');
 const image=process.argv[2];if(!/^gambo-verify:[a-f0-9]{7,40}$/.test(image??''))throw new Error('An exact reviewed local build image is required.');
 const suffix=process.pid,network=`gambo-ci-${suffix}`,names=[],secret=randomBytes(40).toString('hex'),password=randomBytes(32).toString('hex'),sandboxSecret=randomBytes(40).toString('hex'),secrets=[secret,password,sandboxSecret];
-let metro,stage='network';
+const owner=randomBytes(16).toString('hex');
+let metro,networkCreated=false,stage='network';
 const docker=(args,options={})=>execFileSync('docker',args,{encoding:'utf8',stdio:['pipe','pipe','pipe'],...options});
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const redact=text=>secrets.reduce((out,value)=>out.replaceAll(value,'[fixture-secret-redacted]'),String(text)).replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,'[fixture-jwt-redacted]');
 async function wait(url){for(let i=0;i<120;i++){try{const r=await fetch(url,{signal:AbortSignal.timeout(3000)});if(r.ok)return;}catch{/* owned fixture startup */}await pause(500);}throw new Error('Fixture readiness timeout');}
 try{
- docker(['network','create',network]);stage='postgres';
+ docker(['network','create','--label',`app.gambo.verify=${owner}`,network]);networkCreated=true;stage='postgres';
  const database=`gambo-ci-db-${suffix}`;names.push(database);
- docker(['run','-d','--name',database,'--network',network,'--network-alias','database','-e',`POSTGRES_PASSWORD=${password}`,'-e','POSTGRES_DB=gambo_local','postgres:17.10-bookworm']);
+ docker(['run','-d','--name',database,'--label',`app.gambo.verify=${owner}`,'--network',network,'--network-alias','database','-e',`POSTGRES_PASSWORD=${password}`,'-e','POSTGRES_DB=gambo_local','postgres:17.10-bookworm']);
  let connected=false;for(let i=0;i<40;i++){try{docker(['exec',database,'pg_isready','-h','127.0.0.1','-U','postgres','-d','gambo_local']);connected=true;break;}catch{await pause(500);}}if(!connected)throw new Error('Fixture database unavailable');
  stage='immutable-migrations';
  const manifest=await migrationManifest();let sql="create role anon nologin;create role authenticated nologin;create role service_role nologin bypassrls;grant usage on schema public to service_role;create role authenticator login noinherit password '"+password+"';grant anon,authenticated,service_role to authenticator;create table public.gambo_local_migrations(name text primary key,sha256 text not null);";
  for(const item of manifest)sql+=`\nbegin;${item.sql}\ninsert into gambo_local_migrations values('${item.name}','${item.sha256}');commit;\n`;
  docker(['exec','-i',database,'psql','-X','-q','-v','ON_ERROR_STOP=1','-U','postgres','-d','gambo_local'],{input:sql});stage='postgrest';
  const rest=`gambo-ci-rest-${suffix}`;names.push(rest);
- docker(['run','-d','--name',rest,'--network',network,'--network-alias','rest','-e',`PGRST_DB_URI=postgres://authenticator:${password}@database:5432/gambo_local`,'-e',`PGRST_JWT_SECRET=${secret}`,'-e','PGRST_DB_ANON_ROLE=anon','postgrest/postgrest:v16.5']);
+ docker(['run','-d','--name',rest,'--label',`app.gambo.verify=${owner}`,'--network',network,'--network-alias','rest','-e',`PGRST_DB_URI=postgres://authenticator:${password}@database:5432/gambo_local`,'-e',`PGRST_JWT_SECRET=${secret}`,'-e','PGRST_DB_ANON_ROLE=anon','postgrest/postgrest:v16.5']);
  const gateway=`gambo-ci-gateway-${suffix}`;names.push(gateway);
- docker(['run','-d','--name',gateway,'--network',network,'--network-alias','gateway','-p','127.0.0.1:3015:3015','-e','GAMBO_CI_CONTAINER_SMOKE=true',image,'node','tools/ci-rest-gateway.mjs']);
+ docker(['run','-d','--name',gateway,'--label',`app.gambo.verify=${owner}`,'--network',network,'--network-alias','gateway','-p','127.0.0.1:3015:3015','-e','GAMBO_CI_CONTAINER_SMOKE=true',image,'node','tools/ci-rest-gateway.mjs']);
  const token=await new SignJWT({role:'service_role'}).setProtectedHeader({alg:'HS256'}).setIssuedAt().setExpirationTime('30m').sign(new TextEncoder().encode(secret));secrets.push(token);
  stage='production-api-and-worker';const api=`gambo-ci-api-${suffix}`;names.push(api);
- docker(['run','-d','--name',api,'--network',network,'-p','127.0.0.1:3019:3010','-e','EXECUTION_ENV=live','-e','SUPABASE_URL=http://gateway:3015','-e',`SUPABASE_SERVICE_ROLE_KEY=${token}`,'-e','GAMBO_RECONCILIATION_ENABLED=true','-e','GAMBO_TRADING_ENABLED=false','-e','GAMBO_EXITS_ENABLED=false',image,'node','tools/start-node.mjs','--all']);
+ docker(['run','-d','--name',api,'--label',`app.gambo.verify=${owner}`,'--network',network,'-p','127.0.0.1:3019:3010','-e','EXECUTION_ENV=live','-e','SUPABASE_URL=http://gateway:3015','-e',`SUPABASE_SERVICE_ROLE_KEY=${token}`,'-e','GAMBO_RECONCILIATION_ENABLED=true','-e','GAMBO_TRADING_ENABLED=false','-e','GAMBO_EXITS_ENABLED=false',image,'node','tools/start-node.mjs','--all']);
  await wait('http://127.0.0.1:3019/api/health/live');stage='schema-and-truthful-readiness';
  const readiness=await fetch('http://127.0.0.1:3019/api/health/readiness'),data=(await readiness.json()).data;
  if(readiness.status!==503||data.ready!==false||!data.database.migrations.verified||data.database.migrations.expected!==manifest.length||data.database.scope!=='local')throw new Error('Truthful runtime/schema evidence mismatch');
@@ -37,7 +38,7 @@ try{
  // No live credentials, approvals or customer profiles are reused. PostgreSQL remains ephemeral.
  stage='sandbox-schema';docker(['exec','-i',database,'psql','-X','-q','-v','ON_ERROR_STOP=1','-U','postgres','-d','gambo_local'],{input:(await readFile('tools/sandbox-schema.sql','utf8'))+"\nNOTIFY pgrst, 'reload schema';"});await pause(1000);
  const practice=`gambo-ci-sandbox-${suffix}`;names.push(practice);
- docker(['run','-d','--name',practice,'--network','host','-e','NODE_ENV=development','-e','EXECUTION_ENV=sandbox','-e','SANDBOX_EXECUTION_MODE=true','-e','GAMBO_LOCAL_PROFILE=true','-e','GAMBO_CLIENT_ORIGINS=http://localhost:8081,http://127.0.0.1:8081','-e','SUPABASE_URL=http://127.0.0.1:3015','-e',`SUPABASE_SERVICE_ROLE_KEY=${token}`,'-e',`GAMBO_SANDBOX_JWT_SECRET=${sandboxSecret}`,'-e','GAMBO_TRADING_ENABLED=false','-e','GAMBO_EXITS_ENABLED=false',image,'node','node_modules/next/dist/bin/next','dev','--hostname','127.0.0.1','--port','3010']);
+ docker(['run','-d','--name',practice,'--label',`app.gambo.verify=${owner}`,'--network','host','-e','NODE_ENV=development','-e','EXECUTION_ENV=sandbox','-e','SANDBOX_EXECUTION_MODE=true','-e','GAMBO_LOCAL_PROFILE=true','-e','GAMBO_CLIENT_ORIGINS=http://localhost:8081,http://127.0.0.1:8081','-e','SUPABASE_URL=http://127.0.0.1:3015','-e',`SUPABASE_SERVICE_ROLE_KEY=${token}`,'-e',`GAMBO_SANDBOX_JWT_SECRET=${sandboxSecret}`,'-e','GAMBO_TRADING_ENABLED=false','-e','GAMBO_EXITS_ENABLED=false',image,'node','node_modules/next/dist/bin/next','dev','--hostname','127.0.0.1','--port','3010']);
  stage='sandbox-api';await wait('http://127.0.0.1:3010/api/v1/sandbox/config');
  stage='sandbox-metro';
  const clientEnv={};for(const key of['PATH','HOME','TMPDIR','TEMP','SystemRoot'])if(process.env[key])clientEnv[key]=process.env[key];
@@ -51,6 +52,6 @@ try{
  console.log('Current isolated Sandbox browser journeys verified with this exact commit/native patch.');
 }catch(error){console.error(`Container verification failed at ${stage}; no credentials/private environment logged.`);
  if(stage==='immutable-migrations')console.error(redact(error.stderr??''));
- for(const name of names)try{console.error(`${name}: ${redact(docker(['logs','--tail','25',name]))}`);}catch{/* owned fixture log unavailable */}process.exitCode=1;}
+ for(const name of names)try{if(docker(['inspect','--format','{{index .Config.Labels "app.gambo.verify"}}',name]).trim()===owner)console.error(`${name}: ${redact(docker(['logs','--tail','25',name]))}`);}catch{/* owned fixture log unavailable */}process.exitCode=1;}
 finally{if(metro?.pid){try{process.kill(-metro.pid,'SIGTERM');}catch{/* exact owned group only */}await pause(1500);try{process.kill(-metro.pid,'SIGKILL');}catch{/* already exited */}}
- for(const name of names.reverse())try{docker(['rm','-f',name]);}catch{/* only exact containers created above */}try{docker(['network','rm',network]);}catch{/* owned network only */}}
+ for(const name of names.reverse())try{if(docker(['inspect','--format','{{index .Config.Labels "app.gambo.verify"}}',name]).trim()===owner)docker(['rm','-f','-v',name]);}catch{/* exact ownership label; fixture volumes only */}if(networkCreated)try{docker(['network','rm',network]);}catch{/* exact network created above only */}}
