@@ -42,6 +42,8 @@ test('midpoint marks conserve fractional units and keep realized proceeds/cash-o
 async function database(){const db=new PGlite();await db.exec('create role anon;create role authenticated;create role service_role bypassrls;grant usage on schema public to service_role;');for(const m of await migrationManifest())await db.exec(m.sql);return db;}
 test('SQL atomically posts reserves/fills/failures, marks tracked lots and exits only one member; no ack can mint an exit',async()=>{
  const db=await database();try{
+  assert.deepEqual((await db.query('select * from gambo_accounting_backfill_candidates(5)')).rows,[]);
+  await assert.rejects(db.query('select * from gambo_accounting_backfill_candidates(6)'),/Bounded/);
   const a=crypto.randomUUID(),b=crypto.randomUUID(),wa=crypto.randomUUID(),wb=crypto.randomUUID(),room=crypto.randomUUID(),member=crypto.randomUUID(),leg={eventId:'101',marketId:'201',outcomeIndex:0};
   for(const [id,did,w,deposit]of[[a,'did:privy:accounting-a-fixture',wa,wallet],[b,'did:privy:accounting-b-fixture',wb,'0x3333333333333333333333333333333333333333']]){await db.query('insert into gambo_users(id,privy_did) values($1,$2)',[id,did]);await db.query("insert into gambo_wallets(id,owner_id,chain_id,owner_eoa,deposit_address,provisioning_status) values($1,$2,137,$3,$4,'ready')",[w,id,owner,deposit]);}
   const draft={input:{text:'Squad draft',budgetUnits:'25000000',mode:'single',legs:[leg]},picks:[{leg,label:'Fixture outcome',addedBy:member}],source:'live'};

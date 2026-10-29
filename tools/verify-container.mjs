@@ -1,4 +1,4 @@
-import{execFileSync,spawn}from'node:child_process';
+import{execFileSync,spawn,spawnSync}from'node:child_process';
 import{readFile}from'node:fs/promises';
 import{randomBytes}from'node:crypto';
 import{SignJWT}from'jose';
@@ -9,6 +9,7 @@ const suffix=process.pid,network=`gambo-ci-${suffix}`,names=[],secret=randomByte
 const owner=randomBytes(16).toString('hex');
 let metro,networkCreated=false,stage='network';
 const docker=(args,options={})=>execFileSync('docker',args,{encoding:'utf8',stdio:['pipe','pipe','pipe'],...options});
+const dockerLogs=(name,tail=80)=>{const r=spawnSync('docker',['logs','--tail',String(tail),name],{encoding:'utf8',maxBuffer:524288});return String(r.stdout??'')+String(r.stderr??'');};
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const redact=text=>secrets.reduce((out,value)=>out.replaceAll(value,'[fixture-secret-redacted]'),String(text)).replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,'[fixture-jwt-redacted]');
 async function wait(url){for(let i=0;i<120;i++){try{const r=await fetch(url,{signal:AbortSignal.timeout(3000)});if(r.ok)return;}catch{/* owned fixture startup */}await pause(500);}throw new Error('Fixture readiness timeout');}
@@ -34,7 +35,7 @@ try{
  if(readiness.status!==200||data.ready!==true||data.scope!=='infrastructure-only'||data.financialClearance!==false||!data.worker.ready||!data.database.migrations.verified||data.database.migrations.expected!==manifest.length||data.database.scope!=='local')throw new Error('Actual infrastructure/schema/worker evidence mismatch');
  const capabilities=await fetch('http://127.0.0.1:3019/api/health/capabilities'),facts=(await capabilities.json()).data;
  if(capabilities.status!==200||facts.financialReady!==false||facts.venue_execution.credentialAcceptanceVerified!==false||facts.kalshi_feed.critical!==false)throw new Error('Capabilities must stay readable and separate from money permission');
- stage='durable-worker-ticks';await pause(32000);const logs=docker(['logs',api]);if(!logs.includes('"enabled":true')||!logs.includes('"ledgerInspected":0')||logs.includes('RECOVERY_TICK_UNCONFIRMED'))throw new Error('Actual durable worker tick failed');
+ stage='durable-worker-ticks';await pause(32000);const logs=dockerLogs(api);if(!logs.includes('"enabled":true')||!logs.includes('"ledgerInspected":0')||logs.includes('RECOVERY_TICK_UNCONFIRMED'))throw new Error('Actual durable worker tick failed');
  stage='signal-drain';docker(['stop','--time','25',api]);if(docker(['inspect','--format','{{.State.ExitCode}}',api]).trim()!=='0')throw new Error('Owned API/worker shutdown failed');
  console.log(JSON.stringify({dockerBuilt:true,nodeApi:true,durableWorker:true,migrations:manifest.length,isolatedDatabase:'gambo_local CI fixture',shutdownVerified:true,infrastructureReady:true,productionFinancialReadiness:false}));
  // Separate explicit Sandbox profile, namespace, signing key and loopback request/storage.
@@ -55,6 +56,7 @@ try{
  console.log('Current isolated Sandbox browser journeys verified with this exact commit/native patch.');
 }catch(error){console.error(`Container verification failed at ${stage}; no credentials/private environment logged.`);
  if(stage==='immutable-migrations')console.error(redact(error.stderr??''));
- for(const name of names)try{if(docker(['inspect','--format','{{index .Config.Labels "app.gambo.verify"}}',name]).trim()===owner)console.error(`${name}: ${redact(docker(['logs','--tail','25',name]))}`);}catch{/* owned fixture log unavailable */}process.exitCode=1;}
+ if(stage==='schema-and-truthful-readiness')try{const r=await fetch('http://127.0.0.1:3019/api/health/readiness',{signal:AbortSignal.timeout(4000)});const h=(await r.json()).data;console.error(JSON.stringify({status:r.status,scope:h?.scope,database:h?.database,worker:h?.worker}));}catch{/* bounded public health evidence only */}
+ for(const name of names)try{if(docker(['inspect','--format','{{index .Config.Labels "app.gambo.verify"}}',name]).trim()===owner)console.error(`${name}: ${redact(dockerLogs(name,25))}`);}catch{/* owned fixture log unavailable */}process.exitCode=1;}
 finally{if(metro?.pid){try{process.kill(-metro.pid,'SIGTERM');}catch{/* exact owned group only */}await pause(1500);try{process.kill(-metro.pid,'SIGKILL');}catch{/* already exited */}}
  for(const name of names.reverse())try{if(docker(['inspect','--format','{{index .Config.Labels "app.gambo.verify"}}',name]).trim()===owner)docker(['rm','-f','-v',name]);}catch{/* exact ownership label; fixture volumes only */}if(networkCreated)try{docker(['network','rm',network]);}catch{/* exact network created above only */}}

@@ -17,7 +17,7 @@ async function main() {
   }
   const watch = args.includes('--watch'), stop = new AbortController(), db = nodeFinancialDatabase(), id = randomUUID(), mode = executionEnvironment(process.env);
   process.once('SIGINT', () => stop.abort()); process.once('SIGTERM', () => stop.abort());
-  const pulse = async (status: string) => { const r = await db.rpc('gambo_worker_heartbeat', { p_id: id, p_env: mode, p_status: status }); if (r.error || r.data !== true) throw new Error('Worker heartbeat unavailable.'); };
+  const pulse = async (status: string) => { const r = await db.rpc('gambo_worker_heartbeat', { p_id: id, p_env: mode, p_status: status }).abortSignal(AbortSignal.timeout(8000)); if (r.error || r.data !== true) throw new Error('Worker heartbeat unavailable.'); };
   let health = 'starting'; await pulse(health);
   // Heartbeat advances liveness, NOT last_completed_at. Only a real successful tick does that.
   const timer = setInterval(() => void pulse(health === 'ok' ? 'ticking' : health).catch(() => undefined), 15000);
