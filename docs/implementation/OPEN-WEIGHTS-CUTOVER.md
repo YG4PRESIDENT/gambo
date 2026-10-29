@@ -80,6 +80,8 @@ Fresh CI passed source/types/lint/170 checks, then caught Expo's newly published
 
 Actual CI run [`40839009607`](https://github.com/YG4PRESIDENT/gambo/actions/runs/40839009607) on `c8c234e` passed types/lint/170 checks, fresh peers, all-platform JS/Hermes, **a real Node Docker image build**, 20-checksum isolated PostgreSQL startup, API + durable worker ticks, SIGTERM/drain, and **all 14 current Sandbox journeys**. Its next separate web-image stage ran out of the ephemeral runner's disk during npm extraction; native jobs correctly did not start. This is a partial CI success, not an overall green run. The workflow now retires only that isolated job's verified images/cache/fixture volumes between heavy builds, adds actual non-root nginx startup / SPA / false-API-proof checks, and labels every created container for exact ownership cleanup. No local Docker/VM or paid larger runner was installed.
 
+Follow-up [`40842305949`](https://github.com/YG4PRESIDENT/gambo/actions/runs/40842305949) on `15c8f68` again passed API/worker/Sandbox checks and **successfully built the separate Expo/nginx web image** (`sha256:ba0a543410b19f3ec946a843b92d76f7017fdffa3517e7f1a536105326b6adb9`). Its immediate first GET returned empty during startup, so overall CI was still red/native jobs skipped. The startup smoke now waits with bounded **GET-only** retries, verifies the container is non-root, and prints credential-free web startup logs on failure. This does not retry a payment, provider invocation, signing action or order.
+
 ### Current evidence
 
 - **170 source/SDK/cryptographic/PostgreSQL checks pass**, no skips/failures; backend/native/web types and lint pass. Recorded provider/schema/receipt fixtures are not actual provider/payment acceptance.
