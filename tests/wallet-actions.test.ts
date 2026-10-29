@@ -17,7 +17,7 @@ import { inspectSDKCollateralReturn, prepareSDKMoneyOut, readSDKMoneyInventory, 
   walletSubmissionEnvelope, verifySDKMoneyOutSignature, submitSDKMoneyOut } from '../src/lib/server/withdrawals/sdk';
 import { walletActionRecord, type walletActionStore } from '../src/lib/server/withdrawals/journal';
 import { createRuntimeWalletActions, type MoneyOutPolicyAdapter } from '../src/lib/server/withdrawals/runtime';
-import { verifyWalletActionLogs } from '../src/lib/server/withdrawals/receipt';
+import { verifyWalletActionLogs, redemptionPayoutUnits } from '../src/lib/server/withdrawals/receipt';
 
 // Actual official SDK HTTP/schema/typed-data generation, ephemeral EOA crypto and
 // embedded Postgres. Provider deployment/account/status/receipt facts are EXPLICIT
@@ -139,6 +139,10 @@ test('SDK redemption binds the exact owned position/units; collateral-return pre
   const burn={address:walletSetupRequirements().contracts.positionManager,topics:burnTopics,
     data:encodeAbiParameters([{type:'uint256'},{type:'uint256'}],[BigInt(v.positionId),30000000n]),logIndex:0};
   assert.doesNotThrow(()=>verifyWalletActionLogs(challenge,[burn]));
+  const payoutTopics=(from:`0x${string}`)=>encodeEventTopics({abi:erc20Abi,eventName:'Transfer',args:{from,to:v.wallet.depositWallet}}).map((value)=>{if(typeof value!=='string')throw new Error('Exact payout topic required');return value;});
+  const payout={address:walletSetupRequirements().contracts.collateralToken,topics:payoutTopics(walletSetupRequirements().contracts.positionManager),data:encodeAbiParameters([{type:'uint256'}],[1234567n]),logIndex:1};
+  assert.equal(redemptionPayoutUnits(challenge,[burn,payout]),1234567n);
+  assert.throws(()=>redemptionPayoutUnits(challenge,[burn,payout,{...payout,topics:payoutTopics(v.wallet.ownerEoa),logIndex:2}]),/payout source is unattributed/);
   assert.throws(()=>verifyWalletActionLogs(challenge,[{...burn,data:encodeAbiParameters([{type:'uint256'},{type:'uint256'}],[BigInt(v.positionId),30000001n])}]),/burns are unconfirmed/);
   await assert.rejects(prepareSDKMoneyOut({ client: sdk.client, wallet: v.wallet, id: crypto.randomUUID(), sponsorshipApprovalId: 'EXPLICIT-TEST-PROVIDER-APPROVAL-NOT-LIVE', positions: [{ ...position, ownedUnits: '29999999' }], terms: challenge.review.terms }), /balances changed/);
   const plan = await inspectSDKCollateralReturn(sdk.client, v.wallet);

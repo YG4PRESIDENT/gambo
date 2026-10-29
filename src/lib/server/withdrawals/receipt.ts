@@ -99,6 +99,23 @@ export function verifyWalletActionLogs(challenge: WalletActionChallenge, logs: r
     if (burns.size !== expected.size || [...expected].some(([id, units]) => burns.get(id) !== units)) throw new Error('Exact reviewed position burns are unconfirmed.');
   }
 }
+/** Attribute only the reviewed burn contract's collateral payout, never an
+ * unrelated transfer bundled into the same relayer transaction. */
+export function redemptionPayoutUnits(challenge: WalletActionChallenge, logs: readonly ReceiptLog[]): bigint {
+  if (challenge.review.terms.kind !== 'redeem_positions') throw new Error('Exact redemption purpose required.');
+  const contracts = walletSetupRequirements().contracts;
+  const source = challenge.review.calls.some((c) => same(c.target, contracts.conditionalTokens)) ? contracts.conditionalTokens : contracts.positionManager;
+  let received = 0n;
+  for (const log of logs) {
+    if (!same(log.address, contracts.collateralToken)) continue;
+    let event; try { event = decodeEventLog({ abi: erc20Abi, data: log.data, topics: log.topics as [`0x${string}`, ...`0x${string}`[]] }); } catch { continue; }
+    if (event.eventName !== 'Transfer' || !same(event.args.to, challenge.review.depositWallet)) continue;
+    const routed = challenge.review.calls.some((c) => same(c.target, contracts.router)) && same(event.args.from, contracts.router);
+    if (!same(event.args.from, source) && !routed) throw new Error('Redemption payout source is unattributed.');
+    received += event.args.value;
+  }
+  return received;
+}
 export type WalletReceiptAccounting = { receiptKey: string; transactionHash: string; receivedUnits: string; blockNumber: string; blockHash: string };
 export async function confirmedWalletActionEvidence(challenge: WalletActionChallenge, transactionHash: string, minimumConfirmations: number): Promise<WalletReceiptAccounting | null> {
   const minimum = z.number().int().min(1).max(1024).parse(minimumConfirmations);
@@ -118,12 +135,7 @@ export async function confirmedWalletActionEvidence(challenge: WalletActionChall
   }
   verifyWalletActionLogs(challenge, receipt.logs);
   if ((await client.getBlock({ blockNumber: receipt.blockNumber })).hash !== receipt.blockHash) return null;
-  let received = 0n;
-  if (challenge.review.terms.kind === 'redeem_positions') for (const log of receipt.logs) {
-    if (!same(log.address, walletSetupRequirements().contracts.collateralToken)) continue;
-    let event; try { event = decodeEventLog({ abi: erc20Abi, data: log.data, topics: log.topics }); } catch { continue; }
-    if (event.eventName === 'Transfer' && same(event.args.to, challenge.review.depositWallet) && !same(event.args.from, challenge.review.depositWallet)) received += event.args.value;
-  }
+  const received = challenge.review.terms.kind === 'redeem_positions' ? redemptionPayoutUnits(challenge, receipt.logs) : 0n;
   return { receiptKey: `137:${transactionHash.toLowerCase()}:${challenge.review.walletId}`, transactionHash: transactionHash.toLowerCase(), receivedUnits: received.toString(), blockNumber: receipt.blockNumber.toString(), blockHash: receipt.blockHash };
 }
 export async function confirmedWalletActionReceipt(challenge: WalletActionChallenge, transactionHash: string, minimumConfirmations: number): Promise<string | null> {
