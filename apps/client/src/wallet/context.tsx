@@ -4,6 +4,7 @@ import type { WalletLinkChallenge, WalletLinkReview } from '@gambo/core/account'
 import type { SellChallenge } from '@gambo/core/sell-signing';
 import type { ExitQuote } from '@gambo/core/exits';
 import type { WalletActionChallenge, WalletActionReview } from '@gambo/core/wallet-actions';
+import type { ProvisioningChallenge, ProvisioningReview } from '@gambo/core/wallet-provisioning';
 
 export type SignerStatus = 'initializing' | 'signed-out' | 'wallet-missing' | 'connection-required' | 'connected' | 'recovery-required';
 export type RecoveryMethod = 'privy' | 'google-drive' | 'icloud';
@@ -27,6 +28,7 @@ export type WalletAdapter = {
   signReviewedTrade(challenge: SigningChallenge, review: TradeReview): Promise<string>;
   signReviewedSell(challenge: SellChallenge, review: ExitQuote): Promise<string>;
   signWalletAction(challenge: WalletActionChallenge, review: WalletActionReview): Promise<string>;
+  signWalletProvisioning?(challenge: ProvisioningChallenge, review: ProvisioningReview): Promise<string>;
   signerStatus: SignerStatus;
   ensurePersonalWallet(): Promise<void>;
   createPersonalWallet(): Promise<void>;

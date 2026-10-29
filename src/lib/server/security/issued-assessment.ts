@@ -4,8 +4,9 @@ import { z } from '@gambo/core/validation';
 import { financialAssessmentSchema } from './financial-policy';
 import { commerceAssessmentSchema } from '../fuel/commerce';
 import { fundingApprovalSchema } from '../funding/approval';
+import { walletSetupAssessmentSchema } from '../accounts/provision-policy';
 const bodySchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('financial'), data: financialAssessmentSchema }).strict(),
-  z.object({ kind: z.literal('commerce'), data: commerceAssessmentSchema }).strict(), z.object({ kind: z.literal('funding'), data: fundingApprovalSchema }).strict()]);
+  z.object({ kind: z.literal('commerce'), data: commerceAssessmentSchema }).strict(), z.object({ kind: z.literal('funding'), data: fundingApprovalSchema }).strict(), z.object({ kind: z.literal('wallet-setup'), data: walletSetupAssessmentSchema }).strict()]);
 /** Independent issuer public key ONLY. Configuration cannot create an allow record.
  * The issuer itself must be genuinely authorized; this verifies provenance, not legal truth. */
 export async function verifyIssuedAssessment(token: string, env: Readonly<Record<string,string|undefined>> = process.env) {
@@ -21,5 +22,6 @@ export async function verifyIssuedAssessment(token: string, env: Readonly<Record
   const times={checked_at:new Date(data.checkedAt).toISOString(),expires_at:new Date(data.expiresAt).toISOString()};
   if(body.kind==='financial')return {id,kind:body.kind,table:'gambo_financial_assessments' as const,row:{id,owner_id:data.ownerId,action:body.data.action,payload:body.data,...times}};
   if(body.kind==='commerce')return {id,kind:body.kind,table:'gambo_commerce_assessments' as const,row:{id,owner_id:data.ownerId,wallet_id:body.data.walletId,platform:body.data.platform,asset:body.data.asset,payload:body.data,...times}};
+  if(body.kind==='wallet-setup')return {id,kind:body.kind,table:'gambo_wallet_setup_assessments' as const,row:{id,owner_id:data.ownerId,wallet_id:body.data.walletId,payload:body.data,...times}};
   return {id,kind:body.kind,table:'gambo_funding_assessments' as const,row:{id,owner_id:data.ownerId,wallet_id:body.data.walletId,purpose:body.data.purpose,platform:body.data.platform,amount_units:body.data.plan.maxDebitUnits,payload:body.data,...times}};
 }

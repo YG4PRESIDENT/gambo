@@ -8,6 +8,7 @@ import { requestReviewedSignature } from '@gambo/core/signing';
 import { requestWalletLinkSignature } from '@gambo/core/account';
 import { requestSellSignature } from '@gambo/core/sell-signing';
 import { requestWalletActionSignature } from '@gambo/core/wallet-actions';
+import { requestProvisioningSignature } from '@gambo/core/wallet-provisioning';
 import { AdapterProvider, resolveOwnedFundingPlan, type WalletAdapter, type FundingAdapter, type FundingPlanResolver } from './context';
 
 function NativeBridge({ children, resolveFundingPlan }: { children: ReactNode; resolveFundingPlan?: FundingPlanResolver }) {
@@ -71,6 +72,12 @@ function NativeBridge({ children, resolveFundingPlan }: { children: ReactNode; r
       if (!embedded) throw new Error('Wallet is not ready');
       const provider = await providerForOwner();
       return requestSellSignature(challenge, review, embedded.address, (args) => provider.request(args));
+    },
+    async signWalletProvisioning(challenge, review) {
+      if (!embedded) throw new Error('Personal signing wallet unavailable.');
+      const provider = await providerForOwner();
+      const signature = await requestProvisioningSignature(challenge, review, embedded.address, (args) => provider.request(args));
+      assertCurrentSession(); return signature;
     },
     async signWalletAction(challenge, review) {
       if (!embedded) throw new Error('Wallet is not ready');

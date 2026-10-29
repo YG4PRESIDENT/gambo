@@ -15,11 +15,11 @@ const position = (kind: string, id: string) => `polymarket:137:${kind}:${id}`;
 const posting = (account: LedgerEntry['postings'][number]['account'], asset: string, delta: bigint) => ({ account, asset, delta: delta.toString() });
 const workSchema = z.object({ source_kind: z.enum(['BUY','SELL','WALLET']), operation_id: z.uuid(), owner_id: z.uuid(), wallet_id: z.uuid(), lease: z.uuid(), version: z.number().int() });
 type Work = z.infer<typeof workSchema>;
-function entry(work: Work, purpose: LedgerEntry['purpose'], item: string, hash: string, postings: LedgerEntry['postings']): LedgerEntry {
+function entry(work: Pick<Work,'source_kind'|'operation_id'|'owner_id'|'wallet_id'>, purpose: LedgerEntry['purpose'], item: string, hash: string, postings: LedgerEntry['postings']): LedgerEntry {
   return ledgerEntrySchema.parse({ eventKey: `${purpose}:${work.operation_id}:${item}`, ownerId: work.owner_id, walletId: work.wallet_id, purpose, sourceOperation: work.operation_id,
     sourceItem: item, chainId: 137, transactionHash: hash.toLowerCase(), verified: true, evidenceScope: 'canonical-confirmed-original-journal', postings });
 }
-export async function ledgerEntriesForOperation(db: SupabaseClient, work: Work): Promise<LedgerEntry[]> {
+export async function ledgerEntriesForOperation(db: SupabaseClient, work: Pick<Work,'source_kind'|'operation_id'|'owner_id'|'wallet_id'>): Promise<LedgerEntry[]> {
   const table = work.source_kind === 'BUY' ? 'gambo_signing_challenges' : work.source_kind === 'SELL' ? 'gambo_sell_operations' : 'gambo_wallet_actions';
   const r = await db.from(table).select('*').eq('id', work.operation_id).eq('owner_id', work.owner_id).eq('wallet_id', work.wallet_id).single();
   if (r.error || !r.data) throw new Error('Original ledger source unavailable.');
@@ -75,5 +75,22 @@ export async function reconcileFinancialLedger(db:SupabaseClient){
   const jobs=z.array(workSchema).max(5).parse(r.data??[]);
   for(const job of jobs){let success=false;try{for(const value of await ledgerEntriesForOperation(db,job)){const saved=await db.rpc('gambo_append_ledger',{p_entry:value});if(saved.error||saved.data!==true)throw new Error('Original ledger append unconfirmed.');}success=true;}catch{/* Preserve original financial identities and retry READ only. */}
     const finished=await db.rpc('gambo_finish_ledger',{p_kind:job.source_kind,p_id:job.operation_id,p_lease:job.lease,p_version:job.version,p_success:success});if(finished.error)throw new Error('Ledger lease completion unconfirmed.');}
+  await backfillAtomicAccounting(db);
+  const check=await db.rpc('gambo_accounting_invariants');
+  if(check.error || check.data?.balanced!==true || Number(check.data?.reservationViolations)!==0 || Number(check.data?.lotViolations)!==0)throw new Error('Accounting invariant check failed; no financial action is retried.');
   return jobs.length;
+}
+async function backfillAtomicAccounting(db:SupabaseClient){
+  const r=await db.rpc('gambo_accounting_backfill_candidates',{p_limit:5});if(r.error)throw new Error('Accounting backfill unavailable.');
+  const candidates=z.array(z.object({source_kind:z.enum(['BUY','SELL','WALLET']),operation_id:z.uuid(),owner_id:z.uuid(),wallet_id:z.uuid(),state:z.string()})).max(5).parse(r.data??[]);
+  for(const work of candidates){
+    let evidence:unknown=null;
+    if(['partially_filled','filled','confirmed'].includes(work.state)){
+      const entries=await ledgerEntriesForOperation(db,work);
+      const redemption=entries.find((e)=>e.purpose==='REDEEM');
+      if(redemption){const received=redemption.postings.filter((p)=>p.account==='wallet'&&p.asset===cash(POLYGON_COLLATERAL)).reduce((s,p)=>s+BigInt(p.delta),0n);
+        evidence={receivedUnits:received.toString(),transactionHash:redemption.transactionHash,receiptKey:redemption.sourceItem};}
+    }
+    const saved=await db.rpc('gambo_backfill_operation',{p_kind:work.source_kind,p_id:work.operation_id,p_evidence:evidence});if(saved.error)throw new Error('Original accounting backfill unconfirmed.');
+  }
 }

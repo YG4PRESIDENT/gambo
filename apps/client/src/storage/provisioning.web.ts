@@ -1,0 +1,4 @@
+const key='gambo.wallet-setup-reference.v1';let observed:string|null|undefined;
+export async function readProvisioningBytes(){observed=globalThis.localStorage.getItem(key);return observed;}
+export async function writeProvisioningBytes(value:string|null){if(value&&value.length>1500)throw new Error('Setup reference exceeds safe bounds.');if(observed===undefined||globalThis.localStorage.getItem(key)!==observed)throw new Error('Another tab changed the original setup. Read its status; do not sign again.');if(value===null)globalThis.localStorage.removeItem(key);else globalThis.localStorage.setItem(key,value);observed=value;}
+export function observeProvisioningChanges(fn:()=>void){const listener=(event:StorageEvent)=>{if(event.storageArea===globalThis.localStorage&&(event.key===key||event.key===null))fn();};globalThis.addEventListener('storage',listener);return()=>globalThis.removeEventListener('storage',listener);}

@@ -104,4 +104,16 @@ export function compareCanonicalMarket(event: CatalogEvent, market: CatalogMarke
   if (policy?.overtime === 'unspecified' || otherPolicy?.overtime === 'unspecified') reasons.push('OVERTIME_UNVERIFIED');
   return { ...base, canonicalKey: digest({ fixture, selector, policy }), side, termsVerified: reasons.length === 0, reasons };
 }
+/** Same sporting question, NOT the same legal settlement or an arbitrage/hedge approval.
+ * Exact fixture, day, selected side, full-game period and handicap/total still matter. */
+export function compareInformationalMarket(event: CatalogEvent, market: CatalogMarket, outcomeIndex: number, reference: KalshiSportsMarket) {
+  const diagnostic = compareCanonicalMarket(event, market, outcomeIndex, reference);
+  const periodMismatch = /first (?:half|quarter)|1st (?:half|quarter)|regulation only|excluding overtime/i.test(`${market.question} ${market.rules ?? ''} ${reference.rules_primary}`);
+  const matched = !!diagnostic.canonicalKey && !!diagnostic.side && !periodMismatch && !diagnostic.reasons.includes('OUTCOME_DEFINITION_UNVERIFIED');
+  return { ...diagnostic, termsVerified: false as const, comparison_mode: 'INFORMATIONAL_BENCHMARK' as const,
+    informationalMatch: matched, rulesDiffer: true as const,
+    canonicalKey: matched ? digest({ fixture: canonicalEvent({ competition: event.competition as Competition, away: event.fixture!.away, home: event.fixture!.home, scheduledAt: event.startsAt!,
+      kind: /moneyline|match_winner/.test(market.marketType) ? 'MONEYLINE' : /spread/.test(market.marketType) ? 'SPREAD' : 'TOTAL' }), marketId: market.id, outcomeIndex, line: market.line }) : null,
+    reasons: periodMismatch ? [...diagnostic.reasons, 'PERIOD_MISMATCH'] : diagnostic.reasons };
+}
 export function canonicalDictionarySummary() { return { count: dictionary.length, competitions: Object.fromEntries(['nfl', 'cfb', 'nba'].map((c) => [c, dictionary.filter((t) => t.competition === c).length])), source: 'ESPN public team names/IDs; not settlement approval' }; }

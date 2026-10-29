@@ -3,7 +3,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWin
 import { Link, useRouter } from 'expo-router';
 import { randomUUID } from 'expo-crypto';
 import { legKey } from '@gambo/core/bets';
-import { basketWeights, equalBasketWeights, type BasketStyle } from '@gambo/core/supertake';
+import { basketWeights, equalBasketWeights, informationalReferenceLabel, type BasketStyle } from '@gambo/core/supertake';
 import type { SandboxQuote } from '@gambo/core/sandbox';
 import { squadRoomSchema } from '@gambo/core/squads';
 import { parseUnits } from '@gambo/core/money';
@@ -18,6 +18,7 @@ import { editorInput } from '../../state/slip-model';
 import { consumerMessage, dollars, exactDollars, multiplier, stakeLabel } from '../../presentation/money';
 import { useSlipUI } from './SlipUi';
 import { useSquadClient } from '../squads/useSquadClient';
+import { InformationalMarketReference } from '../markets/InformationalMarketReference';
 
 export function SlipDrawer() {
   const ui = useSlipUI(), sandbox = useSandbox(), slip = useSlip(), router = useRouter(), wallet = useGamboWallet();
@@ -127,7 +128,7 @@ export function SlipDrawer() {
         {editor.selections.map((selection, i) => <View key={legKey(selection.leg)} style={{ gap: 5 }}><View style={s.row}><Text style={{ color: '#087f50', fontWeight: '900' }}>{i + 1}.</Text><Text style={{ color: '#173c2e', fontWeight: '600', flex: 1 }}>{selection.label}</Text>{!slip.squad ? <Pressable accessibilityRole="button" accessibilityLabel={`Remove selection ${i + 1}`} disabled={locked} onPress={() => change({ selections: editor.selections.filter((_, index) => index !== i) })}><Text style={{ padding: 7 }}>×</Text></Pressable> : null}</View>
           {editor.mode === 'basket' && !editor.basketConsent ? <Text style={s.small}>{Number(selection.weight) / 100}% independent allocation</Text> : null}
           {preview?.allocations?.[i] ? <Text style={s.small}>{exactDollars(preview.allocations[i]!.stakeUnits)} allocated · all-hit leg payout {dollars(preview.allocations[i]!.payoutUnits)}</Text> : null}
-          {(preview?.edges?.[i]?.improvementBps ?? 0) > 0 ? <Text style={s.edge}>⚡ +{(preview!.edges![i]!.improvementBps! / 100).toFixed(1)}% {preview!.edges![i]!.source === 'kalshi' ? `Sharp Edge vs. Kalshi${preview!.edges![i]!.executionIsModel ? ' · Sandbox execution model' : ''}` : 'Simulated Sharp Edge · model reference'}</Text> : null}
+          {!sandbox.enabled ? <InformationalMarketReference leg={selection.leg} /> : preview?.edges?.[i]?.source === 'kalshi' && preview.edges[i]!.referenceAskPpm ? <Text style={s.small}>{informationalReferenceLabel(preview.edges[i]!.referenceAskPpm!)}</Text> : (preview?.edges?.[i]?.improvementBps ?? 0) > 0 ? <Text style={s.edge}>⚡ +{(preview!.edges![i]!.improvementBps! / 100).toFixed(1)}% Simulated Sharp Edge · model reference</Text> : null}
         </View>)}
         {editor.mode === 'basket' ? <><Text style={s.small}>Independent positions. All-hit payout shown; there is no guaranteed floor.</Text><View accessibilityLabel="Basket weighting" style={s.row}>{([['floor', 'Safe Floor'], ['equal', 'Equal Split'], ['heater', 'Max Heater']] as const).map(([key, label]) => <Pressable key={key} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: selectedStyle === key }} disabled={locked || !!slip.squad || selected < 2 || (key !== 'equal' && !preview)} onPress={() => weighting(key)} style={[s.weight, selectedStyle === key && { backgroundColor: '#d9f4c8' }]}><Text style={{ color: '#173c2e', fontSize: 12, fontWeight: '700' }}>{label}</Text></Pressable>)}</View>{!editor.basketConsent ? <ActionButton title="Review these independent Basket weights" secondary disabled={locked} onPress={() => change({ basketConsent: true })} /> : null}</> : editor.mode === 'combo' ? <Text style={s.small}>All picks must win.</Text> : null}
         {slip.squad?.stance === 'fade' ? <Text style={s.small}>Opposite outcomes on every leg — not the whole-Combo inverse. Mixed results can lose both Combos.</Text> : null}

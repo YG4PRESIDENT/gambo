@@ -164,7 +164,7 @@ function sqlStore(db: PGlite): ReturnType<typeof walletActionStore> {
     },
     async claim(owner, id) { return (await db.query<{ value: boolean }>('select public.gambo_claim_wallet_action($1,$2) as value', [id,owner])).rows[0]!.value; },
     async revoke(owner, id) { return (await db.query<{ value: boolean }>('select public.gambo_revoke_wallet_action($1,$2) as value', [id,owner])).rows[0]!.value; },
-    async finish(owner,id,state,ref,hash,receipt=null) { await db.query('select public.gambo_finish_wallet_action($1,$2,$3,$4,$5,$6)', [id,owner,state,ref,hash,receipt]); },
+    async finish(owner,id,state,ref,hash,receipt=null,evidence=null) { await db.query('select public.gambo_finish_wallet_action_accounted($1,$2,$3,$4,$5,$6,$7::jsonb)', [id,owner,state,ref,hash,receipt,evidence===null?null:JSON.stringify(evidence)]); },
   };
 }
 test('real SDK + PostgreSQL wallet-action journal broadcasts once, preserves unknown identity, arbitrates revoke/claim and never credits a balance', async () => {

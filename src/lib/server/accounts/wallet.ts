@@ -52,14 +52,17 @@ export function walletSetupRequirements() {
 }
 export async function readPersonalWallet(actor: Actor, db: SupabaseClient): Promise<PersonalWalletReadiness> {
   const links = await db.from('gambo_wallet_owner_links').select('owner_eoa,verified_at').eq('owner_id', actor.id).order('verified_at');
-  const wallets = await db.from('gambo_wallets').select('id,owner_eoa,deposit_address,provisioning_status').eq('owner_id', actor.id).eq('chain_id', 137);
+  const wallets = await db.from('gambo_wallets').select('id,owner_eoa,deposit_address,provisioning_status,venue_credentials_ciphertext').eq('owner_id', actor.id).eq('chain_id', 137);
   const setup = await db.from('gambo_wallet_setup_challenges').select('payload,state,idempotency_key').eq('owner_id', actor.id).order('created_at', { ascending: false }).limit(10);
-  if (links.error || wallets.error || setup.error) throw storageFailure();
-  return { chainId: 137, signatureType: 3, ready: false,
+  const provisioning = await db.from('gambo_wallet_provisioning').select('wallet_id,state').eq('owner_id',actor.id);
+  if (links.error || wallets.error || setup.error || provisioning.error) throw storageFailure();
+  const ready = (wallets.data??[]).some((w)=>w.provisioning_status==='ready'&&!!w.venue_credentials_ciphertext&&(provisioning.data??[]).some((p)=>p.wallet_id===w.id&&p.state==='READY'));
+  const states=(provisioning.data??[]).map((p)=>p.state);
+  return { chainId: 137, signatureType: 3, ready,
     links: (links.data ?? []).map((v) => ({ ownerEoa: v.owner_eoa, verifiedAt: v.verified_at })),
     setup: (setup.data ?? []).map((v) => ({ challenge: walletLinkChallengeSchema.parse(v.payload), state: z.enum(['prepared', 'linked']).parse(v.state), idempotencyKey: z.uuid().parse(v.idempotency_key) })),
     wallets: (wallets.data ?? []).map((v) => ({ id: v.id, ownerEoa: v.owner_eoa, depositWallet: v.deposit_address, provisioningStatus: v.provisioning_status })),
-    blockers: [...(!links.data?.length ? ['PERSONAL_EOA_OWNERSHIP_REQUIRED'] : []), 'DEPOSIT_WALLET_PROVISIONING_ROUTE_UNVERIFIED', 'BOUNDED_APPROVAL_SIGNING_UNIMPLEMENTED', 'L2_CREDENTIAL_ROUTE_DISABLED'] };
+    blockers: [...(!links.data?.length ? ['PERSONAL_EOA_OWNERSHIP_REQUIRED'] : []), ...(!ready ? states.includes('APPROVED') ? ['VENUE_CREDENTIAL_AUTH_REQUIRED'] : states.includes('DEPLOYED') ? ['REVIEW_BOUNDED_APPROVALS'] : ['DEPOSIT_WALLET_DEPLOYMENT_REQUIRED'] : [])] };
 }
 /** ownerEoa is only a proposed challenge target. It is NOT linked until a valid owner signature is verified. */
 export async function prepareWalletSetup(actor: Actor, db: SupabaseClient, raw: unknown): Promise<{ challenge: WalletLinkChallenge }> {

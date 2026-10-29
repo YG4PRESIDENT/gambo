@@ -33,14 +33,14 @@ test('Kalshi fixed-point orderbook computes complementary asks without floating/
   for (const bad of [44, '44', '1.0001', '0.4e1']) assert.throws(() => fixedPointPrice(bad));
 });
 
-test('reference badges require reviewed identical settlement and fresh book; offline model cannot claim Kalshi', async () => {
+test('informational benchmarks need exact bound context and a fresh book, not identical legal rules; offline model cannot claim Kalshi', async () => {
   const leg = { eventId: '991', marketId: '992', outcomeIndex: 0, label: 'Fixture', pricePpm: '400000', source: 'practice-fixture' as const };
   const rules = 'Same exact fixture/stat/period/tie/void fixture rules', pairs = [{ legKey: '991:992:0', ticker: 'FIXTURE-YES', side: 'yes' as const, polymarketRulesHash: rulesHash(rules), kalshiRulesHash: rulesHash(rules + '\n'), reviewRef: 'fixture-review-not-live' }];
   const transport: typeof fetch = async (input) => new URL(String(input)).pathname.endsWith('/orderbook')
     ? Response.json({ orderbook_fp: { no_dollars: [['0.5500', '10.00']], yes_dollars: [] } })
     : Response.json({ market: { ticker: 'FIXTURE-YES', title: 'Fixture', rules_primary: rules, status: 'active' } });
   const matched = await compareKalshiLeg(leg, { rules, pairs, transport, model: false, executionAskPpm: '400000' });
-  assert.equal(matched.source, 'kalshi'); assert.equal(matched.referenceAskPpm, '450000'); assert.equal(matched.termsVerified, true);
+  assert.equal(matched.source, 'kalshi'); assert.equal(matched.referenceAskPpm, '450000'); assert.equal(matched.termsVerified, false); assert.equal(matched.comparison_mode, 'INFORMATIONAL_BENCHMARK'); assert.equal(matched.improvementBps, null);
   const mismatch = await compareKalshiLeg(leg, { rules: 'Different period', pairs, transport, model: false, executionAskPpm: '400000' });
   assert.equal(mismatch.source, 'unavailable'); assert.equal(mismatch.improvementBps, null);
   const offline = await compareKalshiLeg(leg, { rules, pairs, transport: async () => { throw new Error('offline'); }, model: true });

@@ -1,6 +1,14 @@
 const { getDefaultConfig } = require('expo/metro-config');
 const config = getDefaultConfig(__dirname);
 
+// Expo 58's development virtual-env context otherwise loads .env.local even
+// with EXPO_NO_DOTENV. Honor explicit process-only test/CI configuration without
+// editing private files, patching Expo, or weakening server-only import guards.
+if (process.env.EXPO_NO_DOTENV === '1') {
+  const prior = config.resolver.blockList;
+  config.resolver.blockList = [...(Array.isArray(prior) ? prior : prior ? [prior] : []), /[/\\]\.env(?:\.(?:local|development|production)(?:\.local)?)?$/];
+}
+
 // viem's all-chain barrel reaches Tempo's Node-only worker pool even when
 // only Polygon is used. Preserve official chain definitions, excluding Tempo;
 // never stub worker_threads or relax the server-only import guard.

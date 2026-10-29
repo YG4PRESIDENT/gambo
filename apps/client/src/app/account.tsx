@@ -9,6 +9,7 @@ import { useGamboWallet } from '../wallet/useGamboWallet';
 import { useAccountBootstrap } from '../features/account/useAccountBootstrap';
 import { OperationRecoveryPanel } from '../features/account/OperationRecoveryPanel';
 import { WalletStatus } from '../features/account/WalletStatus';
+import { WalletProvisioningPanel } from '../features/account/WalletProvisioningPanel';
 import { clearQuote, flushSlip, getSlip, synchronizeSlip, useSlip } from '../state/slip';
 import { useSandbox } from '../sandbox/SandboxProvider';
 import { SandboxAccountScreen } from '../sandbox/SandboxAccountScreen';
@@ -138,7 +139,7 @@ function LiveAccountScreen() {
       <Button title="Create a personal embedded wallet (only if none exists)" disabled={busy || !wallet.createPersonalWallet} onPress={() => void walletAction(wallet.createPersonalWallet?.bind(wallet))} />
       <Button title="Review personal EOA ownership link" disabled={busy || !wallet.address || !wallet.signWalletLink} onPress={() => void prepareLink()} />
       {linkChallenge?.key === account.key ? <><Text>{linkChallenge.value.review.statement}</Text><Text selectable>Signing wallet: {linkChallenge.value.review.ownerEoa}{'\n'}Application: {linkChallenge.value.review.audience}{'\n'}Expires: {linkChallenge.value.review.expiresAt}</Text><Text>This proves the displayed EOA belongs to your account. It authorizes no purchase, funding, approval, transfer or redemption.</Text><Button title={linkReviewed ? '✓ Ownership-only terms reviewed' : 'I reviewed these exact ownership-only terms'} disabled={busy} onPress={() => setLinkReviewed((value) => !value)} /><Button title="Sign and submit this ownership proof" disabled={busy || !linkReviewed} onPress={() => void signLink()} /></> : null}
-      <Button title="Deposit Wallet deployment / approvals — provider route required" disabled onPress={() => undefined} />
+      <WalletProvisioningPanel wallet={wallet} />
     </> : null}
     <Text>Changing accounts does not transfer a previously owned draft. Owner conflicts keep the local revision intact and require resolving with the original account.</Text>
     {slip.pending || slip.terminal ? <OperationRecoveryPanel wallet={wallet} account={account} disabled={busy} /> : null}

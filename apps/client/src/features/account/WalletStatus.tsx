@@ -4,9 +4,9 @@ import { personalWalletReadinessSchema } from '@gambo/core/account';
 
 const blockers: Record<string, string> = {
   PERSONAL_EOA_OWNERSHIP_REQUIRED: 'Verify your personal signing wallet.',
-  DEPOSIT_WALLET_PROVISIONING_ROUTE_UNVERIFIED: 'The trading-wallet deployment route is not connected.',
-  BOUNDED_APPROVAL_SIGNING_UNIMPLEMENTED: 'Purpose-specific trading approvals are not connected.',
-  L2_CREDENTIAL_ROUTE_DISABLED: 'Secure venue account setup is not connected.',
+  DEPOSIT_WALLET_DEPLOYMENT_REQUIRED: 'Review a sponsored deployment for your existing personal signer below.',
+  REVIEW_BOUNDED_APPROVALS: 'Review exact capped token allowances and named position operators.',
+  VENUE_CREDENTIAL_AUTH_REQUIRED: 'Review the original credential-purpose authentication step.',
 };
 export function WalletStatus({ value }: { value: unknown }) {
   const [details, setDetails] = useState(false);
@@ -15,7 +15,7 @@ export function WalletStatus({ value }: { value: unknown }) {
   const status = parsed.data;
   return <View style={{ gap: 10 }}>
     <Text>{status.links.length ? 'Personal signing-wallet ownership is linked.' : 'Personal wallet ownership still needs verification.'}</Text>
-    <Text>Trading, funding and withdrawals are not enabled by linking a wallet.</Text>
+    <Text>{status.ready ? 'Wallet setup was verified. Each trade, funding route and withdrawal still requires independent fresh permission and explicit review.' : 'Trading, funding and withdrawals are not enabled by linking a wallet.'}</Text>
     {status.blockers.map((code) => <Text key={code}>• {blockers[code] ?? 'An additional verified account-setup step is required.'}</Text>)}
     <Button title={details ? 'Hide wallet details' : 'Show wallet details'} onPress={() => setDetails((value) => !value)} />
     {details ? <>

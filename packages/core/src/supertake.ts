@@ -31,8 +31,16 @@ function weightsFromScores(scores: readonly bigint[]): number[] {
 export const sharpEdgeSchema = z.object({ legKey: z.string(), source: z.enum(['kalshi', 'model', 'unavailable']),
   ticker: z.string().nullable(), referenceAskPpm: unitsSchema.nullable(), executionAskPpm: positiveUnitsSchema,
   improvementBps: z.number().int().nullable(), observedAt: z.iso.datetime(), reason: z.string().max(500),
-  termsVerified: z.boolean(), referenceFeeIncluded: z.literal(false), executionIsModel: z.boolean().optional() }).strict();
+  termsVerified: z.boolean(), referenceFeeIncluded: z.literal(false), executionIsModel: z.boolean().optional(),
+  comparison_mode: z.enum(['INFORMATIONAL_BENCHMARK', 'SANDBOX_MODEL', 'UNAVAILABLE']).optional(),
+  rulesDiffer: z.boolean().optional(), referenceSizeSufficient: z.boolean().optional() }).strict();
 export type SharpEdge = z.infer<typeof sharpEdgeSchema>;
+/** Exact cents for a read-only benchmark, never an executable price or hedge. */
+export function informationalReferenceLabel(raw: string) {
+  const p = BigInt(unitsSchema.parse(raw)); if (p > 1000000n) throw new Error('Invalid reference price.');
+  const tail = (p % 10000n).toString().padStart(4, '0').replace(/0+$/, '');
+  return `Ref: Kalshi ${p / 10000n}${tail ? `.${tail}` : ''}¢ (Informational — rules differ)`;
+}
 const copilotSelection = z.object({ leg: legSchema, label: z.string().max(500), weight: z.string() }).strict();
 export const copilotResultSchema = z.object({ engine: z.enum(['catalog-copilot', 'deepseek', 'glm']), headline: z.string(), explanation: z.string(),
   selections: z.array(copilotSelection).max(10), questions: z.array(z.string()).max(20), mentionedAmount: z.string().nullable(),

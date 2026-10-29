@@ -1,5 +1,5 @@
 import { apiOptions, apiRoute, apiSuccess, ApiError, authenticatedContext } from '@/lib/server/api-v1';
-import { kalshiFeedStatus, reviewedReferencePairs, kalshiInventory, compareKalshiLeg } from '@/lib/server/reference/kalshi';
+import { kalshiFeedStatus, reviewedReferencePairs, kalshiInventory, compareKalshiLeg, automaticReferencePairs, readKalshiBenchmark, informationalPairSummary } from '@/lib/server/reference/kalshi';
 import { polymarketTermsHash } from '@/lib/server/reference/equivalence';
 import { getCatalogEvent } from '@/lib/server/markets/catalog';
 import { buyQuoteSchema, legSchema } from '@gambo/core/bets';
@@ -11,8 +11,17 @@ export async function GET(request: Request) {
   return apiRoute(request, async () => {
     const params = new URL(request.url).searchParams, id = params.get('quoteId'), pairs = await reviewedReferencePairs();
     if (!id) {
-      if (params.has('competition')) return apiSuccess({ inventory: await kalshiInventory(z.enum(['nfl','cfb','nba']).parse(params.get('competition'))), reviewedPairs: pairs.length });
-      return apiSuccess({ feed: await kalshiFeedStatus(), reviewedPairs: pairs.length, cacheMs: 15000 });
+      const registry = await informationalPairSummary();
+      if (params.has('eventId')) {
+        const leg = legSchema.parse({ eventId: params.get('eventId'), marketId: params.get('marketId'), outcomeIndex: Number(params.get('outcomeIndex')) });
+        const event = await getCatalogEvent(leg.eventId), market = event?.markets.find((v) => v.id === leg.marketId);
+        if (!event || !market) throw new ApiError(404, 'MARKET_NOT_FOUND', 'Exact supported market unavailable.');
+        const matches = await automaticReferencePairs(event, market, leg.outcomeIndex), references = [];
+        for (const pair of matches.slice(0, 2)) { try { references.push(await readKalshiBenchmark(pair)); } catch { /* No stale/fake price. Matching context does not guarantee a book. */ } }
+        return apiSuccess({ comparison_mode: 'INFORMATIONAL_BENCHMARK', informationalPairs: matches.length, references, registry, reason: 'Informational Reference Price (Different Venue Rules Apply). Not executable or a settlement-equivalent hedge.' });
+      }
+      if (params.has('competition')) return apiSuccess({ inventory: await kalshiInventory(z.enum(['nfl','cfb','nba']).parse(params.get('competition'))), informationalPairs: pairs.length, registry, comparison_mode: 'INFORMATIONAL_BENCHMARK' });
+      return apiSuccess({ feed: await kalshiFeedStatus(), informationalPairs: pairs.length, registry, comparison_mode: 'INFORMATIONAL_BENCHMARK', cacheMs: 15000 });
     }
     const { actor, db } = await authenticatedContext(request);
     const stored = await db.from('gambo_buy_quotes').select('payload').eq('id', z.uuid().parse(id)).eq('owner_id', actor.id).maybeSingle();
@@ -37,6 +46,6 @@ export async function GET(request: Request) {
         { model: false, rules: market.rules, executionAskPpm, pairs, sharesUnits: row.singleEvidence.expectedTakerAmount, event: event ?? undefined, market, polymarketTermsHash: event ? polymarketTermsHash(event,market,leg.outcomeIndex) : undefined }));
     }
     if (Date.parse(quote.expiresAt) <= Date.now()) throw new ApiError(409, 'QUOTE_EXPIRED', 'Execution terms expired during this reference read.');
-    return apiSuccess({ references, reason: references.some((reference) => reference.termsVerified) ? 'Execution-effective price vs same-terms top-of-book reference; reference fees/depth excluded.' : 'Automatic canonical comparison found no currently verified same-settlement reference. Different rules and unrecognized terms do not become an edge.' });
+    return apiSuccess({ references, reason: references.some((reference) => reference.source === 'kalshi') ? 'Informational Reference Price (Different Venue Rules Apply). Different legal/oracle rules; not an executable comparison, hedge or arbitrage.' : 'No fresh informational benchmark for this exact fixture, side and line. Your personal execution review is unchanged.' });
   });
 }

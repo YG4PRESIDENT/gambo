@@ -56,9 +56,9 @@ export function walletActionStore(db: SupabaseClient) {
       return data === true;
     },
     async finish(ownerId: string, id: string, state: 'submitted' | 'unknown' | 'confirmed' | 'failed', providerRef: string | null,
-      transactionHash: string | null, receiptKey: string | null = null): Promise<void> {
-      const { error } = await db.rpc('gambo_finish_wallet_action', { p_id: id, p_owner: ownerId, p_state: state,
-        p_provider: providerRef, p_hash: transactionHash, p_receipt: receiptKey });
+      transactionHash: string | null, receiptKey: string | null = null, accountingEvidence: unknown = null): Promise<void> {
+      const { error } = await db.rpc('gambo_finish_wallet_action_accounted', { p_id: id, p_owner: ownerId, p_state: state,
+        p_provider: providerRef, p_hash: transactionHash, p_receipt: receiptKey, p_evidence: accountingEvidence });
       if (error) throw unavailable();
     },
   };

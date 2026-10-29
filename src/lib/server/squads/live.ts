@@ -25,28 +25,36 @@ async function exactPicks(input: DraftInput, memberId: string) {
 }
 export async function readLiveSquadRoom(request: Request, id: string, actor?: Actor, db: SupabaseClient = nodeFinancialDatabase()): Promise<SquadRoom> {
   assertLiveSquads(); z.uuid().parse(id);
-  const [r, m] = await Promise.all([db.from('squad_rooms').select('*').eq('id', id).maybeSingle(), db.from('squad_members').select('owner_id,public_id,display_name').eq('room_id', id).limit(24)]);
+  const [r, m] = await Promise.all([db.from('squad_rooms').select('*').eq('id', id).maybeSingle(), db.from('squad_members').select('owner_id,public_id,display_name,position_status').eq('room_id', id).limit(24)]);
   if (r.error || !r.data || m.error) throw new ApiError(404, 'SQUAD_NOT_FOUND', 'This room is unavailable.');
-  const room = roomSchema.parse(r.data), members = z.array(z.object({ owner_id: z.uuid(), public_id: z.uuid(), display_name: z.string() })).parse(m.data), me = members.find((member) => member.owner_id === actor?.id);
-  const [d, e, receipts] = await Promise.all([db.from('squad_draft_revisions').select('draft').eq('room_id', id).eq('revision', room.revision).single(),
+  const room = roomSchema.parse(r.data), members = z.array(z.object({ owner_id: z.uuid(), public_id: z.uuid(), display_name: z.string(), position_status: z.enum(['DRAFT','ACTIVE','PARTIALLY_EXITED','EXITED','SETTLED']) })).parse(m.data), me = members.find((member) => member.owner_id === actor?.id);
+  const [d, e, receipts, exposure] = await Promise.all([db.from('squad_draft_revisions').select('draft').eq('room_id', id).eq('revision', room.revision).single(),
     db.from('squad_events').select('id,sequence,kind,revision,body,created_at').eq('room_id', id).order('sequence', { ascending: false }).limit(100),
-    me ? db.from('squad_receipts').select('owner_id,stance,body').eq('room_id', id).eq('revision', room.revision).limit(24) : Promise.resolve({ data: [], error: null })]);
-  if (d.error || e.error || receipts.error) throw new ApiError(503, 'SQUAD_READ_UNAVAILABLE', 'Refresh the original room.');
+    me ? db.from('squad_receipts').select('owner_id,stance,body,id').eq('room_id', id).eq('revision', room.revision).limit(24) : Promise.resolve({ data: [], error: null }),
+    me ? db.rpc('gambo_squad_exposure', { p_room: id }) : Promise.resolve({ data: [], error: null })]);
+  if (d.error || e.error || receipts.error || exposure.error) throw new ApiError(503, 'SQUAD_READ_UNAVAILABLE', 'Refresh the original room.');
   const events = (e.data ?? []).filter((v) => !!me || !['buy', 'sell', 'redeem'].includes(v.kind)).reverse().map((v) => squadEventSchema.parse({ receiptId: null, stance: null, stakeUnits: '0', payoutUnits: '0', mode: null,
     legs: [], positionIds: [], parentReceiptId: null, ...v.body, id: v.id, sequence: v.sequence, kind: v.kind, revision: v.revision, createdAt: new Date(v.created_at).toISOString() }));
-  // No simulated/live portfolio crossover. Unknown reservations/exits/marks remain unknown.
+  const scopes = z.array(z.object({ receipt_id: z.uuid(), owner_id: z.uuid(), position_status: z.string(), remaining_units: z.string().regex(/^\d+$/), cost_basis_units: z.string().regex(/^\d+$/),
+    mark_units: z.string().nullable(), returned_units: z.string().nullable(), unrealized_pnl_units: z.string().nullable(), realized_pnl_units: z.string().nullable(), mark_observed_at: z.string().nullable(), tracked_scope: z.boolean() })).max(24).parse(exposure.data ?? []);
+  // Tracked receipt scope only. No simulated mark, external-wallet basis guess or pooled position.
   return squadRoomSchema.parse({ realm: 'live', id, title: room.title, revision: room.revision, locked: room.locked, version: room.version,
     draft: squadDraftSchema.parse(d.data.draft), creatorId: members.find((v) => v.owner_id === room.creator_id)!.public_id, me: me?.public_id ?? null,
     members: (me ? members : []).map((v) => { const owned = (receipts.data ?? []).filter((p) => p.owner_id === v.owner_id), stake = owned.reduce((s, p) => s + BigInt(p.body.stakeUnits), 0n);
-      return { id: v.public_id, displayName: v.display_name, isCreator: v.owner_id === room.creator_id, stance: owned[0]?.stance ?? null, openPositions: stake ? null : 0,
-        stakeUnits: stake.toString(), markUnits: stake ? null : '0', returnedUnits: stake ? null : '0', pnlUnits: stake ? null : '0', updatedAt: new Date().toISOString() }; }),
-    events, multiplierPpm: null, markSource: 'unavailable', memberCount: members.length, streamCursor: events.at(-1)?.sequence ?? 0, shareUrl: `${new URL(request.url).origin}/squad/${id}` });
+      const personal = scopes.filter((p) => p.owner_id === v.owner_id && owned.some((r) => r.id === p.receipt_id)), tracked = personal.length === owned.length && personal.every((p) => p.tracked_scope);
+      const sum = (key: 'mark_units'|'returned_units'|'unrealized_pnl_units'|'realized_pnl_units') => tracked && personal.every((p) => p[key] !== null) ? personal.reduce((s,p) => s + BigInt(p[key]!), 0n).toString() : null;
+      const unrealized = sum('unrealized_pnl_units'), realized = sum('realized_pnl_units'), dates = personal.flatMap((p) => p.mark_observed_at ? [Date.parse(p.mark_observed_at)] : []);
+      return { id: v.public_id, displayName: v.display_name, isCreator: v.owner_id === room.creator_id, stance: owned[0]?.stance ?? null, openPositions: tracked ? personal.filter((p) => BigInt(p.remaining_units)>0n).length : null,
+        positionStatus: v.position_status, stakeUnits: stake.toString(), markUnits: sum('mark_units'), returnedUnits: sum('returned_units'), unrealizedPnlUnits: unrealized, realizedPnlUnits: realized,
+        pnlUnits: unrealized !== null && realized !== null ? (BigInt(unrealized)+BigInt(realized)).toString() : null,
+        markObservedAt: dates.length ? new Date(Math.min(...dates)).toISOString() : null, updatedAt: new Date().toISOString() }; }),
+    events, multiplierPpm: null, markSource: scopes.some((p) => p.mark_observed_at !== null) ? 'venue-indicative' : 'unavailable', memberCount: members.length, streamCursor: events.at(-1)?.sequence ?? 0, shareUrl: `${new URL(request.url).origin}/squad/${id}` });
 }
 export async function broadcastLiveSquad(db: SupabaseClient, id: string) {
   // Invalidation ONLY. Subscribers always reread authorized durable SQL state. No order tools.
-  if (!/\.supabase\.co$/.test(new URL(process.env.SUPABASE_URL ?? 'https://unconfigured.invalid').hostname)) return;
+  if (!/\.supabase\.co$/.test(new URL(process.env.SUPABASE_URL ?? 'https://unconfigured.invalid').hostname)) return false;
   const channel = db.channel(`squad:${z.uuid().parse(id)}`, { config: { private: true } });
-  try { await channel.httpSend('changed', { roomId: id }, { timeout: 2500 }); } catch { /* SQL/SSE remains authoritative on broadcast loss. */ }
+  try { return (await channel.httpSend('changed', { roomId: id }, { timeout: 2500 })).success; } catch { return false; /* Durable outbox + SQL/SSE retain the original update. */ }
   finally { await db.removeChannel(channel); }
 }
 async function mutate(db: SupabaseClient, actor: Actor, id: string, kind: string, revision: number, body: unknown) {
@@ -121,5 +129,10 @@ export async function publishLiveSquadReceipts(db: SupabaseClient) {
   const claims = await db.from('squad_claims').select('operation_id,room_id').order('last_checked_at').limit(5);
   if (claims.error) throw new Error('Squad receipt reconciliation unavailable.');
   for (const claim of claims.data ?? []) { const r = await db.rpc('gambo_publish_squad_receipt', { p_operation: claim.operation_id }); if (r.error) throw new Error('Original Squad receipt unconfirmed.'); if (r.data) await broadcastLiveSquad(db, claim.room_id); }
+  const outbox = await db.rpc('gambo_pending_squad_broadcasts');
+  if (outbox.error) throw new Error('Squad invalidation outbox unavailable.');
+  for (const item of outbox.data ?? []) if (await broadcastLiveSquad(db,item.room_id)) {
+    const ack = await db.rpc('gambo_ack_squad_broadcast',{p_room:item.room_id,p_version:item.version}); if(ack.error)throw new Error('Squad invalidation acknowledgement unconfirmed.');
+  }
   return claims.data?.length ?? 0;
 }

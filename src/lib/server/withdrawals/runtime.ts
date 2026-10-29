@@ -20,7 +20,7 @@ import { assertActionPolicy, type PolicyEvidence } from '../security/boundaries'
 import type { Actor } from '../trading/bridge';
 import { createSDKSession, type SDKSession } from '../trading/sdk-signing';
 import { walletActionStore, walletActionView, type WalletActionRecord } from './journal';
-import { confirmedWalletActionReceipt } from './receipt';
+import { confirmedWalletActionReceipt, confirmedWalletActionEvidence, type WalletReceiptAccounting } from './receipt';
 import { checkSDKWalletDeployment, inspectSDKCollateralReturn, prepareSDKMoneyOut, readSDKMoneyInventory,
   readSDKMoneyOutStatus, submitSDKMoneyOut, verifySDKMoneyOutSignature, walletSubmissionEnvelope, type MoneyOutWallet } from './sdk';
 
@@ -124,14 +124,15 @@ export function createRuntimeWalletActions(request: Request, auth: { actor: Acto
           : await readSDKMoneyOutStatus(createPublicClient({ apiKey: builder }), original.providerRef);
         if (observed.transactionId !== original.providerRef || (original.transactionHash && observed.transactionHash
           && original.transactionHash.toLowerCase() !== observed.transactionHash.toLowerCase())) throw new ApiError(409, 'WALLET_RECEIPT_MISMATCH', 'Keep the original provider reference and reconcile its exact receipt.');
-        let receipt: string | null = null;
+        let receipt: string | null = null, accounting: WalletReceiptAccounting | null = null;
         if (observed.state === 'STATE_CONFIRMED' && observed.transactionHash && permission.minimumConfirmations) {
-          receipt = await (options.receipt ?? confirmedWalletActionReceipt)(original.challenge, observed.transactionHash, permission.minimumConfirmations);
+          if (options.receipt) receipt = await options.receipt(original.challenge, observed.transactionHash, permission.minimumConfirmations);
+          else { accounting = await confirmedWalletActionEvidence(original.challenge, observed.transactionHash, permission.minimumConfirmations); receipt = accounting?.receiptKey ?? null; }
         }
         // Relayer confirmation is not a wallet receipt. Failed/invalid status alone
         // cannot release a still-valid signed batch or make an unknown action retryable.
         await store.finish(actor.id, original.id, receipt ? 'confirmed' : ['STATE_NEW', 'STATE_EXECUTED', 'STATE_MINED', 'STATE_CONFIRMED'].includes(observed.state) ? 'submitted' : 'unknown',
-          original.providerRef, observed.transactionHash, receipt);
+          original.providerRef, observed.transactionHash, receipt, accounting);
         return walletActionView(await get(original.id));
       }
       if (input.action === 'execute') {

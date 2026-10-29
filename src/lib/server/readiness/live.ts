@@ -4,7 +4,7 @@ import { z } from '@gambo/core/validation';
 import { executionEnvironment } from '@gambo/core/execution-env';
 import { nodeFinancialDatabase } from '../trading/runtime';
 import { liveAiConfiguration } from '../interpretation/live-copilot';
-import { kalshiFeedStatus, reviewedReferencePairs } from '../reference/kalshi';
+import { kalshiFeedStatus, reviewedReferencePairs, informationalPairSummary } from '../reference/kalshi';
 import { fuelCheckoutConfiguration } from '../fuel/runtime';
 import { canonicalDictionarySummary } from '../reference/canonical-sports';
 import { migrationManifest, migrationHistoryMatches } from '../../../../tools/lib/migrations.mjs';
@@ -25,7 +25,7 @@ async function authReadiness(){
   const configured=!!app&&verificationKeyValid&&!!env.EXPO_PUBLIC_PRIVY_NATIVE_CLIENT_ID&&app===publicApp;
   // JWT/provider/device verification is not an unauthenticated configuration GET.
   return {configured,verificationKeyValid,webClientIdMatches:!!app&&app===publicApp,nativeClientConfigured:!!env.EXPO_PUBLIC_PRIVY_NATIVE_CLIENT_ID,
-    nativeWebProviderVerified:false,ownedWalletSetupVerified:false,ready:false,reason:'CURRENT_AUTHENTICATED_PROVIDER_AND_DEVICE_ACCEPTANCE_REQUIRED'};
+    nativeWebProviderVerified:false,ownedWalletSetupVerified:false,setupStateMachineImplemented:true,setupEndpoint:'/api/wallet/ensure-ready',ready:false,reason:'CURRENT_AUTHENTICATED_PROVIDER_AND_DEVICE_ACCEPTANCE_REQUIRED'};
 }
 async function venueReadiness(){
   const env=process.env,has=(...keys:string[])=>keys.every((key)=>!!env[key]?.trim());
@@ -38,19 +38,20 @@ async function venueReadiness(){
     requestedRegion:region,londonIsOpenPermission:false,reason:'KEYS_REACHABILITY_AND_AN_EOA_ARE_NOT_VENUE_PERMISSION_OR_A_RECEIPT'};
 }
 export async function liveReadiness(){
-  const mode=executionEnvironment(process.env),[database,auth_wallet,venue_execution,feed,pairs]=await Promise.all([databaseReadiness(),authReadiness(),venueReadiness(),kalshiFeedStatus(),reviewedReferencePairs()]);
+  const mode=executionEnvironment(process.env),[database,auth_wallet,venue_execution,feed,pairs,registry]=await Promise.all([databaseReadiness(),authReadiness(),venueReadiness(),kalshiFeedStatus(),reviewedReferencePairs(),informationalPairSummary()]);
   const ai=liveAiConfiguration(),fuel=fuelCheckoutConfiguration();
-  return {executionEnv:mode,scope:'runtime-evidence-not-financial-clearance',ready:false,
+  return {executionEnv:mode,scope:'capabilities-not-financial-clearance',ready:false,
     database,auth_wallet,venue_execution,
     ai_copilot:{mode:ai.enabled?'live-adapter-configured':'catalog-fallback',provider:ai.provider,model:ai.provider?ai.model:null,liveResponseVerified:false,
       reserveBeforeRequest:true,protocol:'fetch-only-open-weights',automaticFailover:true,interactivePrimaryDeadlineMs:ai.interactivePrimaryTimeoutMs,interactiveFallbackDeadlineMs:ai.interactiveFallbackTimeoutMs,latencyBenchmarked:false,maxOutputTokens:ai.maxOutputTokens,dailyRequestLimit:ai.daily,minuteRequestLimit:ai.minute,providerPolicyAndBillingAcceptanceVerified:false},
-    kalshi_feed:{mode:feed.available?'live-public-v2':'unavailable',available:feed.available,observedMarkets:feed.count,checkedAt:feed.checkedAt,cacheMs:15000,reviewedSameSettlementPairs:pairs.length,
+    kalshi_feed:{mode:feed.available?'live-public-v2':'unavailable',available:feed.available,observedMarkets:feed.count,checkedAt:feed.checkedAt,cacheMs:15000,comparison_mode:'INFORMATIONAL_BENCHMARK',informationalPairs:pairs.length,observedInformationalPairs:registry.observedPairCount,critical:false,rulesDiffer:true,
       canonicalNormalizer:true,dictionary:canonicalDictionarySummary(),liveModelFallback:false,arbitrageGuaranteed:false},
     fuel:{checkoutConfigured:fuel.enabled,nativeWebBatchAdapterImplemented:true,approvalScope:'independently-issued-per-owner-wallet-asset-platform',nativeApproved:false,applePayApproved:false,credits:20,priceUnits:'4990000',assets:['native-Polygon-USDC','pUSD'],verifiedFinalizedReceiptRequired:true},
-    squads:{livePersistenceImplemented:true,atomicBuyRevisionBinding:true,nodeSse:true,supabaseBroadcastConfigured:!!process.env.GAMBO_REALTIME_JWT_SECRET,liveExitAttributionAndMarksComplete:false},
-    accounting:{immutableDoubleEntry:true,originalJournalWorker:true,completeExternalWalletHistory:false,ledgerIsSpendableBalance:false},
+    squads:{livePersistenceImplemented:true,atomicBuyRevisionBinding:true,nodeSse:true,supabaseBroadcastConfigured:!!process.env.GAMBO_REALTIME_JWT_SECRET,liveExitAttributionAndMarksComplete:true,scope:'confirmed-personal-tracked-lots',indicativeMarksAreCashOutQuotes:false},
+    accounting:{immutableDoubleEntry:true,atomicOperationTransitions:true,confirmedFillReservationsAndFifo:true,automatedInvariantCheck:true,originalJournalWorker:true,completeExternalWalletHistory:false,externalUnknownBasisIsNotZero:true,ledgerIsSpendableBalance:false},
     policyIssuer:{signedIntakeImplemented:true,configured:!!process.env.GAMBO_POLICY_ISSUER_ID&&!!process.env.GAMBO_POLICY_ISSUER_PUBLIC_KEY,applicationCanIssueAssessments:false},
-    blockers:['WALLET_DEPLOYMENT_APPROVAL_L2_EXECUTORS_UNFINISHED','TRUSTED_ISSUER_AND_PROVIDER_ACCEPTANCE_UNVERIFIED','ACCEPTED_FUNDING_AND_COMPLETE_EXTERNAL_ACCOUNTING_REQUIRED',
-      'SUPPORTED_MONEY_OUT_AND_LIVE_RECEIPT_ACCEPTANCE_REQUIRED','PHYSICAL_NATIVE_AND_STORE_BILLING_ACCEPTANCE_REQUIRED','LIVE_SQUAD_EXIT_ATTRIBUTION_AND_MARKS_UNFINISHED'],
+    blockers:['TRUSTED_ISSUER_AND_PROVIDER_ACCEPTANCE_UNVERIFIED','ACTUAL_FUNDING_AND_EXTERNAL_HISTORY_EVIDENCE_NOT_ESTABLISHED',
+      'SUPPORTED_MONEY_OUT_AND_LIVE_RECEIPT_ACCEPTANCE_REQUIRED','PHYSICAL_NATIVE_AND_STORE_BILLING_ACCEPTANCE_REQUIRED'],
+    permissionScope:'Public deployment capabilities never grant any customer financial authorization. Missing liquidity/history stays unavailable, not a software stub or a guessed balance.',
     checkedAt:new Date().toISOString()};
 }

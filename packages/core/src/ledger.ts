@@ -11,6 +11,9 @@ export const ledgerEntrySchema = z.object({ eventKey: z.string().min(1).max(1024
   if ([...balances.values()].some((v) => v !== 0n)) ctx.addIssue({ code: 'custom', message: 'Every asset must balance exactly; credits are not cash.' });
 });
 export type LedgerEntry = z.infer<typeof ledgerEntrySchema>;
+export const accountingJournalSchema = z.object({ event_key: z.string().max(1500), owner_id: z.uuid(), wallet_id: z.uuid(), source_kind: z.enum(['BUY','SELL','WALLET']), source_operation: z.uuid(), source_item: z.string(),
+  phase: z.string(), purpose: z.string(), postings: z.array(z.object({ account: z.string(), asset: z.string(), delta: signedUnits }).strict()).max(256), evidence: z.unknown(), created_at: z.string() }).strict()
+  .superRefine((v,ctx)=>{const sums=new Map<string,bigint>();for(const p of v.postings)sums.set(p.asset,(sums.get(p.asset)??0n)+BigInt(p.delta));if([...sums.values()].some((n)=>n!==0n))ctx.addIssue({code:'custom',message:'Unbalanced accounting journal.'});});
 /** FIFO requires a COMPLETE chronological scope, including unknown-basis opening/external units.
  * A bounded catalog/portfolio observation is not that proof. Unknown stays null, never zero. */
 export function fifoCostBasis(events: readonly { side: 'BUY' | 'SELL'; quantityUnits: string; cashUnits: string }[], historyComplete: boolean) {

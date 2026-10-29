@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { setTimeout } from 'node:timers/promises';
 import { executionEnvironment } from '@gambo/core/execution-env';
 import { recoverFuelPurchases } from '../src/lib/server/fuel/runtime';
@@ -5,27 +6,36 @@ import { nodeFinancialDatabase } from '../src/lib/server/trading/runtime';
 import { runNodeFinancialRecovery } from '../src/lib/server/operations/worker';
 import { reconcileFinancialLedger } from '../src/lib/server/accounting/ledger';
 import { publishLiveSquadReceipts } from '../src/lib/server/squads/live';
-
-// Full Node 24 process, never an HTTP request poller or an execution retry queue.
-// One finite tick by default. --watch is an explicitly launched read-only worker;
-// no process is started by importing application code, installing or deploying.
-async function main(){
-const args=process.argv.slice(2);
-if(args.some((arg)=>arg!=='--watch'))throw new Error('Only --watch is supported');
-if(process.env.GAMBO_RECONCILIATION_ENABLED!=='true'){
-  console.log(JSON.stringify({enabled:false,buyInspected:0,sellInspected:0,walletInspected:0}));
-}else{
-  const watch=args.includes('--watch'),stop=new AbortController(),db=nodeFinancialDatabase();
-  process.once('SIGINT',()=>stop.abort());process.once('SIGTERM',()=>stop.abort());
-  do{
-    try{const result=await runNodeFinancialRecovery(db,{enabled:true,limit:5});
-      const fuelInspected=executionEnvironment(process.env)==='live'?await recoverFuelPurchases(db):0;
-      const ledgerInspected=executionEnvironment(process.env)==='live'?await reconcileFinancialLedger(db):0;
-      const squadInspected=executionEnvironment(process.env)==='live'?await publishLiveSquadReceipts(db):0;
-      console.log(JSON.stringify({...result,fuelInspected,ledgerInspected,squadInspected}));}
-    catch{console.error(JSON.stringify({code:'RECOVERY_TICK_UNCONFIRMED',mayResubmit:false}));if(!watch)process.exitCode=1;}
-    if(watch&&!stop.signal.aborted)try{await setTimeout(30000,undefined,{signal:stop.signal});}catch{/* stop after bounded current reads */}
-  }while(watch&&!stop.signal.aborted);
+import { refreshLiveSquadMarks } from '../src/lib/server/squads/marks';
+import { recoverWalletProvisioning } from '../src/lib/server/accounts/provisioning';
+// Full Node worker: observation/reconciliation only. Never signs, prepares or resubmits money.
+async function main() {
+  const args = process.argv.slice(2);
+  if (args.some((arg) => arg !== '--watch')) throw new Error('Only --watch is supported');
+  if (process.env.GAMBO_RECONCILIATION_ENABLED !== 'true') {
+    console.log(JSON.stringify({ enabled: false, buyInspected: 0, sellInspected: 0, walletInspected: 0 })); return;
+  }
+  const watch = args.includes('--watch'), stop = new AbortController(), db = nodeFinancialDatabase(), id = randomUUID(), mode = executionEnvironment(process.env);
+  process.once('SIGINT', () => stop.abort()); process.once('SIGTERM', () => stop.abort());
+  const pulse = async (status: string) => { const r = await db.rpc('gambo_worker_heartbeat', { p_id: id, p_env: mode, p_status: status }); if (r.error || r.data !== true) throw new Error('Worker heartbeat unavailable.'); };
+  let health = 'starting'; await pulse(health);
+  // Heartbeat advances liveness, NOT last_completed_at. Only a real successful tick does that.
+  const timer = setInterval(() => void pulse(health === 'ok' ? 'ticking' : health).catch(() => undefined), 15000);
+  let marksBusy = false;
+  const marks = async () => { if (mode !== 'live' || marksBusy || stop.signal.aborted) return; marksBusy = true; try { await refreshLiveSquadMarks(db); } finally { marksBusy = false; } };
+  const markTimer = setInterval(() => void marks().catch(() => undefined), 10000);
+  try { do {
+    try {
+      health = 'ticking'; await pulse(health); const result = await runNodeFinancialRecovery(db, { enabled: true, limit: 5 });
+      const setupInspected = mode === 'live' ? await recoverWalletProvisioning(db) : 0;
+      const fuelInspected = mode === 'live' ? await recoverFuelPurchases(db) : 0;
+      const ledgerInspected = mode === 'live' ? await reconcileFinancialLedger(db) : 0;
+      const squadInspected = mode === 'live' ? await publishLiveSquadReceipts(db) : 0;
+      await marks();
+      health = 'ok'; await pulse(health); console.log(JSON.stringify({ ...result, setupInspected, fuelInspected, ledgerInspected, squadInspected }));
+    } catch { health = 'degraded'; await pulse(health).catch(() => undefined); console.error(JSON.stringify({ code: 'RECOVERY_TICK_UNCONFIRMED', mayResubmit: false })); if (!watch) process.exitCode = 1; }
+    if (watch && !stop.signal.aborted) try { await setTimeout(30000, undefined, { signal: stop.signal }); } catch { /* drain original bounded reads */ }
+  } while (watch && !stop.signal.aborted); }
+  finally { clearInterval(timer); clearInterval(markTimer); await pulse('stopped').catch(() => undefined); }
 }
-}
-void main().catch(()=>{console.error(JSON.stringify({code:'RECOVERY_START_UNCONFIRMED',mayResubmit:false}));process.exitCode=1;});
+void main().catch(() => { console.error(JSON.stringify({ code: 'RECOVERY_START_UNCONFIRMED', mayResubmit: false })); process.exitCode = 1; });

@@ -41,7 +41,7 @@ export async function requestWalletLinkSignature(raw: WalletLinkChallenge, appro
   return signatureSchema.parse(await request({ method: 'eth_signTypedData_v4', params: [ownerEoa, JSON.stringify(walletLinkTypedData(challenge.review))] }));
 }
 export const personalWalletReadinessSchema = z.object({
-  chainId: z.literal(137), signatureType: z.literal(3), ready: z.literal(false),
+  chainId: z.literal(137), signatureType: z.literal(3), ready: z.boolean(),
   links: z.array(z.object({ ownerEoa: nonzeroAddress, verifiedAt: z.iso.datetime({ offset: true }) }).strict()).max(10),
   setup: z.array(z.object({ challenge: walletLinkChallengeSchema, state: z.enum(['prepared', 'linked']), idempotencyKey: z.uuid() }).strict()).max(10),
   wallets: z.array(z.object({ id: z.uuid(), ownerEoa: nonzeroAddress, depositWallet: nonzeroAddress,

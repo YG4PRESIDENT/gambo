@@ -1,5 +1,7 @@
 # Open-weights, canonical sports and guarded live persistence
 
+**Historical checkpoint through `7688c3f`.** [The subsequent four-gate pass](FINAL-GATES.md) supersedes the strict-legal-reference prerequisite, tracked Squad exit/mark gaps, wallet-executor gaps and combined readiness semantics below. Preserve this document's original observations/build receipts; they do not certify later changed source.
+
 Continues private checkpoint `1826db2`. This pass implements the source changes below; it is **not a claim that the six requested production-cutover deliverables are 100% accepted**. In particular, the observed contracts do not permit a truthful nonzero verified-pair seed. Provider keys, domain ownership, independent approvals and actual financial/device acceptance are absent. Remaining engineering is identified explicitly rather than hidden behind green flags.
 
 ## 1. Fetch-only open-weights Co-Pilot

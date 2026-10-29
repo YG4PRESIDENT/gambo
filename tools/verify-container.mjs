@@ -29,11 +29,14 @@ try{
  stage='production-api-and-worker';const api=`gambo-ci-api-${suffix}`;names.push(api);
  docker(['run','-d','--name',api,'--label',`app.gambo.verify=${owner}`,'--network',network,'-p','127.0.0.1:3019:3010','-e','EXECUTION_ENV=live','-e','SUPABASE_URL=http://gateway:3015','-e',`SUPABASE_SERVICE_ROLE_KEY=${token}`,'-e','GAMBO_RECONCILIATION_ENABLED=true','-e','GAMBO_TRADING_ENABLED=false','-e','GAMBO_EXITS_ENABLED=false',image,'node','tools/start-node.mjs','--all']);
  await wait('http://127.0.0.1:3019/api/health/live');stage='schema-and-truthful-readiness';
+ await wait('http://127.0.0.1:3019/api/health/readiness');
  const readiness=await fetch('http://127.0.0.1:3019/api/health/readiness'),data=(await readiness.json()).data;
- if(readiness.status!==503||data.ready!==false||!data.database.migrations.verified||data.database.migrations.expected!==manifest.length||data.database.scope!=='local')throw new Error('Truthful runtime/schema evidence mismatch');
+ if(readiness.status!==200||data.ready!==true||data.scope!=='infrastructure-only'||data.financialClearance!==false||!data.worker.ready||!data.database.migrations.verified||data.database.migrations.expected!==manifest.length||data.database.scope!=='local')throw new Error('Actual infrastructure/schema/worker evidence mismatch');
+ const capabilities=await fetch('http://127.0.0.1:3019/api/health/capabilities'),facts=(await capabilities.json()).data;
+ if(capabilities.status!==200||facts.financialReady!==false||facts.venue_execution.credentialAcceptanceVerified!==false||facts.kalshi_feed.critical!==false)throw new Error('Capabilities must stay readable and separate from money permission');
  stage='durable-worker-ticks';await pause(32000);const logs=docker(['logs',api]);if(!logs.includes('"enabled":true')||!logs.includes('"ledgerInspected":0')||logs.includes('RECOVERY_TICK_UNCONFIRMED'))throw new Error('Actual durable worker tick failed');
  stage='signal-drain';docker(['stop','--time','25',api]);if(docker(['inspect','--format','{{.State.ExitCode}}',api]).trim()!=='0')throw new Error('Owned API/worker shutdown failed');
- console.log(JSON.stringify({dockerBuilt:true,nodeApi:true,durableWorker:true,migrations:manifest.length,isolatedDatabase:'gambo_local CI fixture',shutdownVerified:true,productionFinancialReadiness:false}));
+ console.log(JSON.stringify({dockerBuilt:true,nodeApi:true,durableWorker:true,migrations:manifest.length,isolatedDatabase:'gambo_local CI fixture',shutdownVerified:true,infrastructureReady:true,productionFinancialReadiness:false}));
  // Separate explicit Sandbox profile, namespace, signing key and loopback request/storage.
  // No live credentials, approvals or customer profiles are reused. PostgreSQL remains ephemeral.
  stage='sandbox-schema';docker(['exec','-i',database,'psql','-X','-q','-v','ON_ERROR_STOP=1','-U','postgres','-d','gambo_local'],{input:(await readFile('tools/sandbox-schema.sql','utf8'))+"\nNOTIFY pgrst, 'reload schema';"});await pause(1000);
@@ -42,7 +45,7 @@ try{
  stage='sandbox-api';await wait('http://127.0.0.1:3010/api/v1/sandbox/config');
  stage='sandbox-metro';
  const clientEnv={};for(const key of['PATH','HOME','TMPDIR','TEMP','SystemRoot'])if(process.env[key])clientEnv[key]=process.env[key];
- Object.assign(clientEnv,{CI:'true',BROWSER:'none',EXPO_NO_TELEMETRY:'1',EXPO_PUBLIC_EXECUTION_ENV:'sandbox',EXPO_PUBLIC_SANDBOX_EXECUTION_MODE:'true',EXPO_PUBLIC_API_URL:'http://127.0.0.1:3010',EXPO_PUBLIC_PRIVY_APP_ID:'',EXPO_PUBLIC_PRIVY_NATIVE_CLIENT_ID:'',NODE_OPTIONS:'--max-old-space-size=2048'});
+ Object.assign(clientEnv,{CI:'true',BROWSER:'none',EXPO_NO_TELEMETRY:'1',EXPO_NO_DOTENV:'1',EXPO_PUBLIC_EXECUTION_ENV:'sandbox',EXPO_PUBLIC_SANDBOX_EXECUTION_MODE:'true',EXPO_PUBLIC_API_URL:'http://127.0.0.1:3010',EXPO_PUBLIC_PRIVY_APP_ID:'',EXPO_PUBLIC_PRIVY_NATIVE_CLIENT_ID:'',NODE_OPTIONS:'--max-old-space-size=2048'});
  metro=spawn('npm',['exec','--workspace=@gambo/client','--','expo','start','--dev-client','--web','--host','localhost','--port','8081','--max-workers','1'],{env:clientEnv,stdio:'inherit',detached:true});
  await wait('http://localhost:8081/status');stage='warm-current-sandbox-bundle';
  const html=await(await fetch('http://localhost:8081')).text();

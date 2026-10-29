@@ -83,12 +83,12 @@ test('production room SQL locks revisions, preserves pick authors/personal amoun
     const operation=async(revision:typeof personal)=>{const q=crypto.randomUUID(),op=crypto.randomUUID();
       await db.query("insert into gambo_buy_quotes(id,owner_id,wallet_id,draft_revision_id,payload,expires_at)values($1,$2,$3,$4,'{\"mode\":\"combo\"}',now()+interval '2 minutes')",[q,b,walletId,revision.id]);
       await db.query("insert into gambo_execution_quotes(id,owner_id,wallet_id,payload,expires_at,review_quote_id)values($1,$2,$3,$4::jsonb,now()+interval '2 minutes',$1)",[q,b,walletId,JSON.stringify({draftRevisionId:revision.id})]);
-      await db.query("insert into gambo_signing_challenges(id,quote_id,owner_id,wallet_id,payload,expires_at)values($1,$2,$3,$4,$5::jsonb,now()+interval '2 minutes')",[op,q,b,walletId,JSON.stringify({challenge:{review:{order:{tokenId:'777'},labels:['Fixture A','Fixture B']}}})]);return op;};
+      await db.query("insert into gambo_signing_challenges(id,quote_id,owner_id,wallet_id,payload,expires_at)values($1,$2,$3,$4,$5::jsonb,now()+interval '2 minutes')",[op,q,b,walletId,JSON.stringify({challenge:{review:{mode:'combo',order:{tokenId:'777'},labels:['Fixture A','Fixture B'],totalDebitUnits:'30000001'}}})]);return op;};
     const op=await operation(personal);assert.equal((await db.query<{ok:boolean}>('select gambo_claim_signature($1,$2) ok',[op,a])).rows[0]!.ok,false);
     assert.equal((await db.query<{ok:boolean}>('select gambo_claim_signature($1,$2) ok',[op,b])).rows[0]!.ok,true);
     const fills=[{id:'fixture-canonical-log',positionId:'777',quantityUnits:'5000000',principalUnits:'2500000',platformFeeUnits:'100',builderFeeUnits:'50',transactionHash:`0x${'b'.repeat(64)}`}];
     await db.query("update gambo_signing_challenges set state='filled',result=$1::jsonb where id=$2",[JSON.stringify({fills}),op]);
-    assert.equal((await db.query<{ok:boolean}>('select gambo_publish_squad_receipt($1) ok',[op])).rows[0]!.ok,true);
+    assert.equal((await db.query('select * from squad_receipts where id=$1',[op])).rows.length,1); // Same confirmed-fill transaction, not delayed worker acknowledgement.
     assert.equal((await db.query<{ok:boolean}>('select gambo_publish_squad_receipt($1) ok',[op])).rows[0]!.ok,false);
     assert.equal((await db.query<{body:{stakeUnits:string}}> ('select body from squad_receipts where id=$1',[op])).rows[0]!.body.stakeUnits,'2500150');
     const another=createDraft({...personal.input,budgetUnits:'15000000'},b);await db.query('select gambo_append_draft_revision($1,$2,0,$3,$4::jsonb)',[b,another.draftId,another.id,JSON.stringify(another.input)]);

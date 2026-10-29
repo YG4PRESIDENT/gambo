@@ -114,7 +114,15 @@ test('invalid public link returns 404 and execution endpoint stays disabled', as
   const readiness = await request.get('/api/health/readiness');
   expect(readiness.status()).toBe(503);
   const health = (await readiness.json()).data;
-  expect(health.ready).toBe(false); expect(health.database.migrations.expected).toBe(20);
-  expect(health.venue_execution.credentialAcceptanceVerified).toBe(false);
-  expect(health.kalshi_feed.liveModelFallback).toBe(false);
+  expect(health.ready).toBe(false); expect(health.database.migrations.expected).toBe(23);
+  expect(health.scope).toBe('infrastructure-only'); expect(health.financialClearance).toBe(false);
+  const capabilities = await request.get('/api/health/capabilities'); expect(capabilities.status()).toBe(200);
+  const facts = (await capabilities.json()).data;
+  expect(facts.financialReady).toBe(false); expect(facts.venue_execution.credentialAcceptanceVerified).toBe(false);
+  expect(facts.kalshi_feed.critical).toBe(false);
+  expect(facts.kalshi_feed.liveModelFallback).toBe(false);
+  for (const path of ['/api/wallet/ensure-ready', '/api/v1/wallet/ensure-ready']) {
+    expect((await request.post(path, { data: { action: 'prepare' } })).status()).toBe(401);
+    expect((await request.post(path, { headers: { Authorization: 'Bearer malformed extra' }, data: { action: 'prepare' } })).status()).toBe(401);
+  }
 });
