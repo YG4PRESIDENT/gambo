@@ -82,12 +82,24 @@ Actual CI run [`40839009607`](https://github.com/YG4PRESIDENT/gambo/actions/runs
 
 Follow-up [`40842305949`](https://github.com/YG4PRESIDENT/gambo/actions/runs/40842305949) on `15c8f68` again passed API/worker/Sandbox checks and **successfully built the separate Expo/nginx web image** (`sha256:ba0a543410b19f3ec946a843b92d76f7017fdffa3517e7f1a536105326b6adb9`). Its immediate first GET returned empty during startup, so overall CI was still red/native jobs skipped. The startup smoke now waits with bounded **GET-only** retries, verifies the container is non-root, and prints credential-free web startup logs on failure. This does not retry a payment, provider invocation, signing action or order.
 
-Run [`40845633641`](https://github.com/YG4PRESIDENT/gambo/actions/runs/40845633641) on `7ac5288` passed both actual images/runtime checks, including non-root web/SPA and deliberate API/association 404s, plus **170 source checks, 14 Sandbox, 12 ordinary Expo and 12/14 legacy journeys**. The remaining two legacy cases correctly observed **20 migrations**, but retained their historical **16** assertion. That exact-count assertion is updated to 20; financial readiness remains explicitly required **false/503**, credential acceptance false and no model-arbitrage fallback. No test is skipped or safety assertion weakened. Native jobs remain unclaimed until actual compilation.
+Run [`40845633641`](https://github.com/YG4PRESIDENT/gambo/actions/runs/40845633641) on `7ac5288` passed both actual images/runtime checks, including non-root web/SPA and deliberate API/association 404s, plus **170 source checks, 14 Sandbox, 12 ordinary Expo and 12/14 legacy journeys**. The remaining two legacy cases correctly observed **20 migrations**, but retained their historical **16** assertion. That exact-count assertion is updated to 20; financial readiness remains explicitly required **false/503**, credential acceptance false and no model-arbitrage fallback. No test is skipped or safety assertion weakened. At that earlier run, native jobs remained unclaimed until actual compilation.
+
+### Final actual green CI — source `f814163`
+
+**[`40849424539`](https://github.com/YG4PRESIDENT/gambo/actions/runs/40849424539) succeeded completely** on `f814163337a3a8768e60bb858a0a593c8604e0ab`, with no skipped checks/journeys:
+
+- Linux **27m19s**: types/lint/170 checks, fresh Expo peers, all-platform JS/Hermes; API Docker `sha256:b1e24901c1ae6846fd9a39ea7e9cbefd6804c1b13698a238420b2951c7776443`, actual 20-checksum PostgreSQL/API/worker startup, durable ticks and SIGTERM/shutdown; **14 Sandbox + 12 ordinary Expo + 14 legacy journeys**.
+- Non-root nginx/Expo Docker `sha256:24e1cba614697ebf6725c9484a4b6b566d748a08adabb84fe4cfd16904c40d23`: actual startup, SPA link, false API/association proof 404s. Owned fixture containers/volumes/images and transient caches retired; no publication/deployment.
+- Android **19m44s**: actual arm64 custom-development-client `assembleDebug` **APK** generated and verified, not Expo Go or just a JS export.
+- iOS **27m43s**: fresh prebuild/CocoaPods, actual Xcode **unsigned simulator Gambo.app** build generated and verified, `CODE_SIGNING_ALLOWED=NO`. Not a provisioned/physical/store binary or accepted wallet-signing journey.
+- Standard included private runners, no cache/artifact uploads, provider secrets, account provisioning, registry push or paid larger runners. The latest returned Actions usage reports **$0 net**; billing endpoints can post late. No billing/plan/budget setting was changed.
+
+The following evidence-recording commit changes **documentation only** and uses `[skip ci]` to avoid repeating this full included-capacity build; app/core/SQL/tests/build/workflow sources remain exactly the green source commit above. This does not waive or bypass a failing source check.
 
 ### Current evidence
 
 - **170 source/SDK/cryptographic/PostgreSQL checks pass**, no skips/failures; backend/native/web types and lint pass. Recorded provider/schema/receipt fixtures are not actual provider/payment acceptance.
-- **14 current Sandbox desktop/mobile-web journeys pass**, including three independently signed users, Tail/Fade, independent exit, original lost-ack recovery, and +20 virtual packs. Ordinary/legacy CI journeys and container/native builds are tracked separately, not presumed successful because a workflow exists.
+- **40/40 browser journeys pass**: 14 actual local/CI Sandbox (three independently signed users, Tail/Fade, independent exits, lost-ack recovery, +20 virtual packs), 12 ordinary Expo and 14 production-backed legacy. Actual Docker/native build evidence is recorded above; it does not establish live financial/provider/device acceptance.
 - **20/20 migrations actually applied/checksummed on local `gambo_local` only**. Actual probes: 824 teams, 0 verified pairs, 0 financial/commerce/funding approvals; service role cannot insert those approvals or directly update Fuel; anonymous cannot read Squad receipts; service role does not inherit issuer role.
 - Expo compatibility passes. Audit remains **7 low, 0 moderate/high/critical**, the known unpatched deepmerge family; no suppression/downgrade/new AI SDK.
 - No real AI API charge, USDC/pUSD payment, deposit, trade, unwrap, hosted SQL, store submission, public deployment, new account/terms/billing change or main promotion occurred.
