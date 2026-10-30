@@ -7,7 +7,7 @@ import {squadBindingSchema} from '@gambo/core/squads';
 import type {DraftInput} from '@gambo/core/bets';
 import {useSandbox} from '../../sandbox/SandboxProvider';
 import {apiBase} from '../../api';
-import {getSlip,loadSquadSlip,type Selection} from '../../state/slip';
+import {getSlip,loadSquadSlip,withSlipContextLoad,type Selection} from '../../state/slip';
 import {useSlipUI} from '../slip/SlipUi';
 import {ActionButton} from '../../components/ActionButton';
 function SlipCard({slip,busy,onLoad}:{slip:VisualSlip;busy:boolean;onLoad:(s:VisualSlip,fade:boolean)=>Promise<void>}){return <View style={{gap:10}}><Image accessibilityLabel="Visual Slip Card" source={{uri:`${apiBase()}/api/og/slip/${slip.id}.png`}} style={{width:340,maxWidth:'100%',height:180,borderRadius:14}}/><Text style={{fontSize:11,color:'#466455'}}>Actual persisted card · {slip.id} · modeled {slip.input?.mode??'clarification'}</Text>{slip.roomId?<><Link accessibilityLabel="Open chat Squad Room" href={{pathname:'/squad/[roomId]',params:{roomId:slip.roomId}}} style={{padding:12,color:'#09693d',fontWeight:'800'}}>Open Squad Room → co-draft / creator lock</Link><View style={{flexDirection:'row',gap:10,flexWrap:'wrap'}}><ActionButton title="🔥 Tail · load for my review" secondary disabled={busy} onPress={()=>void onLoad(slip,false)}/><ActionButton title="💀 Fade · load opposite legs" secondary disabled={busy} onPress={()=>void onLoad(slip,true)}/></View></>:<Text>{slip.questions.join(' ')}</Text>}</View>;}
@@ -35,10 +35,10 @@ export function ChatSimulator({roomId,initialConversationId}:{roomId?:string;ini
   pending.current??={id:randomUUID(),text,channel,...(activeId?{conversationId:activeId}:{})};setHasPending(true);const original=pending.current;setSubmitted(original.text);
   const result=await sb.request<ChatTranscript>('debug/chat',{channel:original.channel,text:original.text,eventId:original.id,...(original.conversationId?{conversationId:original.conversationId}:{}),...(roomId?{roomId}:{})});setTranscript(result);setThreads((v)=>({...v,[result.channel]:result.id}));pending.current=null;setHasPending(false);setSubmitted('');
  }catch(e){setNotice(e instanceof Error?e.message:'Original message unconfirmed.');}finally{lock.current=false;setBusy(false);}}
- async function load(slip:VisualSlip,fade:boolean){if(lock.current||!slip.roomId)return;lock.current=true;setBusy(true);setNotice('');try{await sb.connectPractice();if(sb.pending)throw new Error('Reconcile the original financial operation first.');await sb.request(`rooms/${slip.roomId}`,{action:'join',displayName:'Chat player'});
+ async function load(slip:VisualSlip,fade:boolean){if(lock.current||!slip.roomId)return;lock.current=true;setBusy(true);setNotice('');try{await withSlipContextLoad(async(current)=>{await sb.connectPractice();if(sb.pending)throw new Error('Reconcile the original financial operation first.');await sb.request(`rooms/${slip.roomId}`,{action:'join',displayName:'Chat player'});
   const r=await sb.request<{room:{locked:boolean;revision:number}}>(`rooms/${slip.roomId}`);if(!r.room.locked){setNotice('The creator must explicitly lock this co-draft first. Opening a card never locks or buys.');return;}
   const c=await sb.request<{input:DraftInput;selections:Selection[];squad:unknown}>(`rooms/${slip.roomId}`,{action:'copy',revision:r.room.revision,receiptId:null,fade});const ownStake=getSlip().editor.stake;
-  await loadSquadSlip({text:c.input.text,stake:ownStake,mode:c.input.mode,selections:c.selections,basketConsent:false},squadBindingSchema.parse(c.squad));sb.setSource('practice');ui.setExpanded(true);setNotice(`${fade?'Legwise Fade':'Tail'} loaded. Your personal stake stays $${ownStake}. Review and Lock In separately.`);
+  await loadSquadSlip({text:c.input.text,stake:ownStake,mode:c.input.mode,selections:c.selections,basketConsent:false},squadBindingSchema.parse(c.squad),current);sb.setSource('practice');ui.setExpanded(true);setNotice(`${fade?'Legwise Fade':'Tail'} loaded. Your personal stake stays $${ownStake}. Review and Lock In separately.`);});
  }catch(e){setNotice(e instanceof Error?e.message:'Could not load exact context.');}finally{lock.current=false;setBusy(false);}}
  if(!__DEV__||!sb.enabled)return null;
  return <View style={{gap:14,backgroundColor:'#edf3f9',padding:18,borderRadius:22,borderWidth:1,borderColor:'#c8d9e5'}}>

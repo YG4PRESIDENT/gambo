@@ -8,9 +8,9 @@ import { observeSlipChanges, readSlipBytes, writeSlipBytes } from '../storage/sl
 import { apiV1Request } from '../api';
 import { squadBindingSchema, type SquadBinding } from '@gambo/core/squads';
 
-type Snapshot = SavedSlip & { ready: boolean; saving: boolean; error: string; version: number; contextEpoch: number; quote: BuyQuote | null };
+type Snapshot = SavedSlip & { ready: boolean; saving: boolean; error: string; version: number; contextEpoch: number; contextLoading: boolean; quote: BuyQuote | null };
 const emptyEditor = (): Editor => ({ text: '', stake: '20', mode: 'single', selections: [], basketConsent: false });
-let snapshot: Snapshot = { schema: 1, editor: emptyEditor(), revisions: [], synced: null, pending: null, ready: false, saving: false, error: '', version: 0, contextEpoch: 0, quote: null };
+let snapshot: Snapshot = { schema: 1, editor: emptyEditor(), revisions: [], synced: null, pending: null, ready: false, saving: false, error: '', version: 0, contextEpoch: 0, contextLoading: false, quote: null };
 const listeners = new Set<() => void>();
 let hydration: Promise<void> | null = null;
 let writes: Promise<void> = Promise.resolve();
@@ -62,8 +62,18 @@ export async function flushSlip(): Promise<void> { await writes; if (snapshot.er
 export async function editSlip(patch: Partial<Editor>): Promise<void> {
   return commit({ editor: editedSlipEditor(snapshot, patch) });
 }
-export async function loadSquadSlip(editor: Editor, squad: SquadBinding): Promise<void> {
+// Synchronous exclusion BEFORE the first remote context read. This is not a
+// financial marker and never clears/replaces an original money operation.
+export async function withSlipContextLoad<T>(work: (current: () => boolean) => Promise<T>): Promise<T> {
+  if (snapshot.contextLoading) throw new Error('Wait for the original room context to load.');
+  const epoch = snapshot.contextEpoch + 1;
+  emit({ ...snapshot, contextLoading: true, quote: null, contextEpoch: epoch });
+  try { return await work(() => snapshot.contextEpoch === epoch); }
+  finally { emit({ ...snapshot, contextLoading: false }); }
+}
+export async function loadSquadSlip(editor: Editor, squad: SquadBinding, current: () => boolean = () => true): Promise<void> {
   await flushSlip();
+  if (!current()) throw new Error('The original account or room context changed.');
   if (snapshot.pending) throw new Error('Reconcile your original purchase first.');
   await commit({ editor, squad: squadBindingSchema.parse(squad), revisions: [], synced: null, pending: null, terminal: null });
 }
@@ -72,7 +82,10 @@ export async function detachSquadSlip(): Promise<void> {
   await commit({ squad: null, revisions: [], synced: null, terminal: null });
 }
 export async function sealSlip(): Promise<DraftRevision> {
+  const epoch = snapshot.contextEpoch;
+  if (snapshot.contextLoading) throw new Error('Wait for the exact incoming room context before Lock In.');
   await flushSlip();
+  if (snapshot.contextLoading || snapshot.contextEpoch !== epoch) throw new Error('The reviewed slip context changed.');
   const input = editorInput(snapshot.editor);
   const previous = snapshot.revisions.at(-1);
   const runtime = { randomUUID: Crypto.randomUUID, now: () => new Date() };

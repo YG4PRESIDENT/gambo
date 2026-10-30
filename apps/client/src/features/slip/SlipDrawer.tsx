@@ -41,7 +41,7 @@ export function SlipDrawer() {
     const weights = key === 'equal' ? equalBasketWeights(selected) : basketWeights(preview!.legs.map((leg) => leg.pricePpm), key);
     return weights.every((weight, i) => weight === Number(editor.selections[i]?.weight));
   }) : undefined;
-  const locked = busy || !slip.ready || !!slip.pending;
+  const locked = busy || !slip.ready || !!slip.pending || slip.contextLoading;
   function change(patch: Parameters<typeof editSlip>[0]) {
     setNotice('');
     void editSlip({ ...patch, ...(!slip.squad && editor.mode === 'basket' && !patch.mode && patch.basketConsent === undefined ? { basketConsent: editor.basketConsent } : {}) }).catch((e) => setNotice(consumerMessage(e)));
@@ -60,13 +60,15 @@ export function SlipDrawer() {
     change({ selections: editor.selections.map((s, i) => ({ ...s, weight: String(weights[i]) })), basketConsent: true });
   }
   async function finish(quote: SandboxQuote) {
+    const reviewed = getSlip();
+    if (reviewed.contextLoading || reviewed.revisions.at(-1)?.id !== quote.draftRevisionId || JSON.stringify(editorInput(reviewed.editor)) !== JSON.stringify(quote.preview?.input) || JSON.stringify(reviewed.squad ?? null) !== JSON.stringify(quote.squad ?? null)) throw new Error('The original reviewed context changed. Review the exact incoming slip before signing.');
     await current.current.sandbox.execute(quote); setConfirmation(null); ui.setExpanded(false);
     if (quote.squad) router.replace({ pathname: '/squad/[roomId]', params: { roomId: quote.squad.roomId } }); else router.push('/bets');
   }
   async function requestQuote(executeMatching: boolean) {
     if (!getSlip().editor.text.trim()) await editSlip({ text: 'Manual selections (no written take).' });
-    const original = getSlip().editor, binding = getSlip().squad;
-    const draft = await sealSlip(), guard = () => getSlip().editor === original && getSlip().squad === binding;
+    const original = getSlip().editor, binding = getSlip().squad, epoch = getSlip().contextEpoch;
+    const draft = await sealSlip(), guard = () => getSlip().editor === original && getSlip().squad === binding && getSlip().contextEpoch === epoch && !getSlip().contextLoading;
     if (sandbox.enabled) {
       const result = await current.current.sandbox.quote({ kind: 'buy', draftRevisionId: draft.id, input: draft.input,
         source: current.current.sandbox.source, previewFingerprint: preview?.fingerprint, ...(binding ? { squad: binding } : {}) });
@@ -144,7 +146,7 @@ export function SlipDrawer() {
       {sandbox.pending || (!sandbox.enabled && (slip.pending || financial.marker)) ? <Link href="/account" style={s.small}>Check pending order →</Link> : null}
       {notice || (selected && ui.error) ? <Text accessibilityRole="alert" style={s.small}>{notice || ui.error}</Text> : null}
     </View>
-    <Modal visible={!!confirmation} transparent animationType="none" onRequestClose={() => { if (!busy) setConfirmation(null); }}><View style={s.overlay}><View style={s.sheet}><Text style={s.title}>Ready to back it?</Text>{confirmation?.preview?.legs.map((leg) => <Text key={legKey(leg)}>{leg.label}</Text>)}<Text>Stake {confirmation ? exactDollars(confirmation.amountUnits) : ''} · {confirmation?.preview ? multiplier(confirmation.preview.oddsPpm) : ''}</Text><Text style={s.payout}>Potential {confirmation ? dollars(confirmation.resultUnits) : ''}</Text><ActionButton title={busy ? 'Locking in…' : `Lock In Supertake (${confirmation ? exactDollars(confirmation.amountUnits) : ''})`} disabled={busy} onPress={() => confirmation && void run(() => finish(confirmation))} /><ActionButton title="Keep editing" secondary disabled={busy} onPress={() => setConfirmation(null)} />{notice ? <Text accessibilityRole="alert">{notice}</Text> : null}</View></View></Modal>
+    <Modal visible={!!confirmation} transparent animationType="none" onRequestClose={() => { if (!busy) setConfirmation(null); }}><View style={s.overlay}><View style={s.sheet}><Text style={s.title}>Ready to back it?</Text>{confirmation?.preview?.legs.map((leg) => <Text key={legKey(leg)}>{leg.label}</Text>)}<Text>Stake {confirmation ? exactDollars(confirmation.amountUnits) : ''} · {confirmation?.preview ? multiplier(confirmation.preview.oddsPpm) : ''}</Text><Text style={s.payout}>Potential {confirmation ? dollars(confirmation.resultUnits) : ''}</Text><ActionButton title={busy ? 'Locking in…' : `Lock In Supertake (${confirmation ? exactDollars(confirmation.amountUnits) : ''})`} disabled={busy || slip.contextLoading} onPress={() => confirmation && void run(() => finish(confirmation))} /><ActionButton title="Keep editing" secondary disabled={busy} onPress={() => setConfirmation(null)} />{notice ? <Text accessibilityRole="alert">{notice}</Text> : null}</View></View></Modal>
     <Modal visible={createOpen} transparent animationType="none" onRequestClose={() => { if (!busy) setCreateOpen(false); }}><View style={s.overlay}><View style={s.sheet}><Text style={s.title}>Make it a Squad take.</Text><Text>Share these picks with anyone holding the room invite. Everyone funds and owns their own position.</Text><TextInput accessibilityLabel="Your squad display name" value={displayName} maxLength={24} onChangeText={setDisplayName} style={s.amount} /><ActionButton title="Create Squad Room" disabled={busy || !displayName.trim()} onPress={() => void createRoom()} /><ActionButton title="Keep it solo" secondary disabled={busy} onPress={() => setCreateOpen(false)} />{notice ? <Text accessibilityRole="alert">{notice}</Text> : null}</View></View></Modal>
   </View>;
 }

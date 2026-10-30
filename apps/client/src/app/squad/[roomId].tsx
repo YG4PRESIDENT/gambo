@@ -16,7 +16,7 @@ import { ChatProposal } from '../../features/squads/ChatProposal';
 import { useSlipUI } from '../../features/slip/SlipUi';
 import { useMarketCatalog } from '../../features/markets/useMarketCatalog';
 import { MarketBoard } from '../../features/markets/MarketBoard';
-import { loadSquadSlip, getSlip, type Selection } from '../../state/slip';
+import { loadSquadSlip, getSlip, withSlipContextLoad, type Selection } from '../../state/slip';
 import { consumerMessage, dollars, exactDollars, multiplier } from '../../presentation/money';
 const signed = (value: string) => `${BigInt(value) < 0n ? '−' : '+'}${dollars(BigInt(value) < 0n ? -BigInt(value) : BigInt(value))}`;
 type Action = Exclude<SandboxQuoteRequest, { kind: 'buy' }>;
@@ -39,13 +39,13 @@ export default function SquadRoomScreen() {
   function copy(receiptId: string | null, fade: boolean) {
     if (!room?.me) { setNotice('Join the room before loading a personal take.'); return; }
     if (sandbox.pending) { setNotice('Check your original operation first.'); return; }
-    void run(async () => {
+    void run(() => withSlipContextLoad(async (current) => {
       const value = await squadClient.request<{ input: DraftInput; selections: Selection[]; squad: unknown; source: 'live' | 'practice' }>(`rooms/${id}`, { action: 'copy', revision: room.revision, receiptId, fade });
       const input = value.input;
-      await loadSquadSlip({ text: input.text, stake: getSlip().editor.stake, mode: input.mode, selections: value.selections, basketConsent: input.mode === 'basket' }, squadBindingSchema.parse(value.squad));
+      await loadSquadSlip({ text: input.text, stake: getSlip().editor.stake, mode: input.mode, selections: value.selections, basketConsent: input.mode === 'basket' }, squadBindingSchema.parse(value.squad), current);
       if (sandbox.enabled) sandbox.setSource(value.source); ui.setExpanded(true);
       setNotice(fade ? 'Opposite legs loaded. Review your own price and stake below.' : 'Exact picks loaded. Your own Lock In is still required.');
-    });
+    }));
   }
   function toggle(leg: Leg) { if (room) void run(async () => { await squadClient.request(`rooms/${id}`, { action: 'toggle', revision: room.revision, leg }); await refresh(); }); }
   const mine = sandbox.account?.positions.filter((p) => p.squad?.roomId === id && p.state === 'open') ?? [];

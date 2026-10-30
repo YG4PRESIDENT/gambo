@@ -77,6 +77,10 @@ test('three independent users co-draft, lock, Tail, legwise Fade and cash out wi
       if (body.ok && body.data?.preview) body.data.preview.fingerprint = `0x${'0'.repeat(64)}`;
       await route.fulfill({ response, json: body });
     });
+    await page.route('**/api/v1/sandbox/rooms/*', async (route) => {
+      if (route.request().method() === 'POST' && route.request().postDataJSON()?.action === 'copy') await new Promise((done) => setTimeout(done, 900));
+      await route.continue();
+    });
     await studio(page);
     await page.getByLabel('Your sports take').fill('Broncos win and Steelers win');
     await page.getByRole('button', { name: 'Find exact markets', exact: true }).click();
@@ -94,6 +98,9 @@ test('three independent users co-draft, lock, Tail, legwise Fade and cash out wi
     await expect(page.getByText('revision 2', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Lock Squad Draft (r2)', exact: true }).click();
     await page.getByRole('button', { name: 'Load My Personal Take (own stake)', exact: true }).click();
+    // Do not let a matching OLD $20 CTA spend the previous Solo draft while
+    // the different room picks/binding are still loading over the network.
+    await expect(page.getByRole('button', { name: 'Lock In Supertake ($20)', exact: true })).toBeDisabled();
     // Shared room reference budgets and Tail/Fade never replace a personal stake.
     await expect(page.getByRole('button', { name: 'Lock In Supertake ($20)', exact: true })).toBeEnabled();
     await reviewedRoomLockIn(page);
