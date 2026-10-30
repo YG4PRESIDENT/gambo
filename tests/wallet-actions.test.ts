@@ -7,6 +7,7 @@ import { encodeEventTopics, encodeAbiParameters, erc20Abi, erc1155Abi } from 'vi
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { transferErc20 } from '@polymarket/client/actions';
 import { createPublicClient } from '@polymarket/client';
+import { positionRedeemedAbi } from '../src/lib/server/accounting/history-redemptions';
 import { ownedPositionSchema } from '@gambo/core/portfolio';
 import { createDraft, legKey } from '@gambo/core/bets';
 import { requestWalletActionSignature, type WalletActionChallenge } from '@gambo/core/wallet-actions';
@@ -138,12 +139,19 @@ test('SDK redemption binds the exact owned position/units; collateral-return pre
     .map((value)=>{if(typeof value!=='string')throw new Error('Exact burn topic required');return value;});
   const burn={address:walletSetupRequirements().contracts.positionManager,topics:burnTopics,
     data:encodeAbiParameters([{type:'uint256'},{type:'uint256'}],[BigInt(v.positionId),30000000n]),logIndex:0};
-  assert.doesNotThrow(()=>verifyWalletActionLogs(challenge,[burn]));
-  const payoutTopics=(from:`0x${string}`)=>encodeEventTopics({abi:erc20Abi,eventName:'Transfer',args:{from,to:v.wallet.depositWallet}}).map((value)=>{if(typeof value!=='string')throw new Error('Exact payout topic required');return value;});
-  const payout={address:walletSetupRequirements().contracts.collateralToken,topics:payoutTopics(walletSetupRequirements().contracts.positionManager),data:encodeAbiParameters([{type:'uint256'}],[1234567n]),logIndex:1};
-  assert.equal(redemptionPayoutUnits(challenge,[burn,payout]),1234567n);
-  assert.throws(()=>redemptionPayoutUnits(challenge,[burn,payout,{...payout,topics:payoutTopics(v.wallet.ownerEoa),logIndex:2}]),/payout source is unattributed/);
-  assert.throws(()=>verifyWalletActionLogs(challenge,[{...burn,data:encodeAbiParameters([{type:'uint256'},{type:'uint256'}],[BigInt(v.positionId),30000001n])}]),/burns are unconfirmed/);
+  assert.throws(()=>verifyWalletActionLogs(challenge,[burn]),/Unreviewed redemption position movement/,'a legacy direct burn is not V2 module payout evidence');
+  const c=walletSetupRequirements().contracts,module='0x30000034706C7d8e12009DAB006Be20000c031A8' as const;
+  const topicStrings=(values:ReturnType<typeof encodeEventTopics>)=>values.map(value=>{if(typeof value!=='string')throw new Error('Exact event topic required');return value;});
+  const movement=(from:`0x${string}`,to:`0x${string}`,logIndex:number)=>({...burn,topics:topicStrings(encodeEventTopics({abi:erc1155Abi,eventName:'TransferSingle',args:{operator:c.router,from,to}})),logIndex});
+  const moved=movement(v.wallet.depositWallet,module,0),moduleBurn=movement(module,`0x${'0'.repeat(40)}`,1);
+  const payoutTopics=(from:`0x${string}`)=>topicStrings(encodeEventTopics({abi:erc20Abi,eventName:'Transfer',args:{from,to:v.wallet.depositWallet}}));
+  const payout={address:c.collateralToken,topics:payoutTopics(`0x${'0'.repeat(40)}`),data:encodeAbiParameters([{type:'uint256'}],[1234567n]),logIndex:2};
+  const attribution={address:module,topics:topicStrings(encodeEventTopics({abi:positionRedeemedAbi,eventName:'PositionRedeemed',args:{initiator:c.router,positionId:BigInt(v.positionId),recipient:v.wallet.depositWallet}})),data:encodeAbiParameters([{type:'uint256'},{type:'uint256'}],[30000000n,1234567n]),logIndex:3};
+  const evidence=[moved,moduleBurn,payout,attribution];assert.doesNotThrow(()=>verifyWalletActionLogs(challenge,evidence));
+  assert.equal(redemptionPayoutUnits(challenge,evidence),1234567n);
+  assert.equal(redemptionPayoutUnits(challenge,[...evidence,{...payout,topics:payoutTopics(v.wallet.ownerEoa),logIndex:4}]),1234567n,'unrelated cash is never allocated as a position payout');
+  assert.throws(()=>verifyWalletActionLogs(challenge,[...evidence,{...burn,address:c.conditionalTokens,logIndex:4}]),/Unreviewed legacy/);
+  assert.throws(()=>verifyWalletActionLogs(challenge,evidence.map(l=>l.logIndex===0?{...moved,data:encodeAbiParameters([{type:'uint256'},{type:'uint256'}],[BigInt(v.positionId),30000001n])}:l)),/missing/);
   await assert.rejects(prepareSDKMoneyOut({ client: sdk.client, wallet: v.wallet, id: crypto.randomUUID(), sponsorshipApprovalId: 'EXPLICIT-TEST-PROVIDER-APPROVAL-NOT-LIVE', positions: [{ ...position, ownedUnits: '29999999' }], terms: challenge.review.terms }), /balances changed/);
   const plan = await inspectSDKCollateralReturn(sdk.client, v.wallet);
   assert.equal(plan.netReturnUnits, '2000000'); assert.equal(plan.truncated, true); assert.equal(plan.signingAvailable, false);

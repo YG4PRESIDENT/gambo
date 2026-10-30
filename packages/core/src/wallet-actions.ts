@@ -5,6 +5,8 @@ import { signatureSchema } from './signing';
 import { redemptionTargetSchema } from './redemption';
 import { collateralUnwrapCalls, collateralUnwrapTermsSchema } from './collateral-offramp';
 import { fuelWalletTermsSchema } from './fuel-wallet';
+import { collateralWrapCalls, collateralWrapTermsSchema } from './collateral-wrap';
+export { collateralWrapCalls, collateralWrapTermsSchema, collateralWrapSourceSchema, collateralWrapSource, COLLATERAL_ONRAMP, POLYGON_NATIVE_USDC, type CollateralWrapTerms } from './collateral-wrap';
 
 const field = <N extends string, T extends string>(name: N, type: T) => z.object({ name: z.literal(name), type: z.literal(type) }).strict();
 export const walletCallSchema = z.object({ target: moneyAddressSchema, value: z.literal('0'),
@@ -25,6 +27,7 @@ export const walletActionTermsSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('transfer_collateral_to_owner'), asset: moneyAddressSchema,
     recipient: moneyAddressSchema, amountUnits: positiveUnitsSchema }).strict(),
   collateralUnwrapTermsSchema,
+  collateralWrapTermsSchema,
   fuelWalletTermsSchema,
   z.object({ kind: z.literal('redeem_positions'), target: redemptionTargetSchema,
     positionKeys: z.array(z.string().min(1).max(100)).min(1).max(500),
@@ -74,6 +77,10 @@ export function validateWalletActionChallenge(raw: unknown, expected: WalletActi
     if (review.calls.length !== 1 || !call || [review.ownerEoa, review.depositWallet, terms.asset].some((a) => a.toLowerCase() === terms.recipient.toLowerCase())
       || call.target.toLowerCase() !== terms.asset.toLowerCase() || call.value !== '0'
       || call.data.toLowerCase() !== transferCollateralData(terms.recipient, terms.amountUnits)) throw new Error('Fuel differs from the exact reviewed treasury, asset, pack or amount.');
+  }
+  if (review.terms.kind === 'wrap_collateral_to_pusd') {
+    if (review.terms.recipient.toLowerCase() !== review.depositWallet.toLowerCase()
+      || JSON.stringify(review.calls) !== JSON.stringify(collateralWrapCalls(review.terms))) throw new Error('Conversion differs from the exact personal source, amount, recipient or bounded calls.');
   }
   if (review.terms.kind === 'unwrap_collateral_to_usdce') {
     const terms = review.terms, expectedCalls = collateralUnwrapCalls(terms);

@@ -114,7 +114,7 @@ test('invalid public link returns 404 and execution endpoint stays disabled', as
   const readiness = await request.get('/api/health/readiness');
   expect(readiness.status()).toBe(503);
   const health = (await readiness.json()).data;
-  expect(health.ready).toBe(false); expect(health.database.migrations.expected).toBe(26);
+  expect(health.ready).toBe(false); expect(health.database.migrations.expected).toBe(33);
   expect(health.scope).toBe('infrastructure-only'); expect(health.financialClearance).toBe(false);
   const capabilities = await request.get('/api/health/capabilities'); expect(capabilities.status()).toBe(200);
   const facts = (await capabilities.json()).data;

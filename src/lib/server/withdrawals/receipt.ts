@@ -1,5 +1,5 @@
 import 'server-only';
-import { createPublicClient, decodeEventLog, erc20Abi, erc1155Abi, http, parseAbi } from 'viem';
+import { createPublicClient, decodeEventLog, erc20Abi, erc1155Abi, http, keccak256, parseAbi } from 'viem';
 import { polygon } from 'viem/chains';
 import { production } from '@polymarket/client';
 import { z } from '@gambo/core/validation';
@@ -7,6 +7,8 @@ import { POLYGON_USDCE, COLLATERAL_OFFRAMP } from '@gambo/core/collateral-offram
 import type { WalletActionChallenge } from '@gambo/core/wallet-actions';
 import { FUEL_USDC } from '@gambo/core/fuel';
 import { walletSetupRequirements } from '../accounts/wallet';
+import { verifyCollateralWrapLogs } from '../funding/wrap-receipt';
+import { reviewedRedemptionEvidence } from '../accounting/history-redemptions';
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 type ReceiptLog = { address: string; data: `0x${string}`; topics: readonly `0x${string}`[]; logIndex: number | null; removed?: boolean };
@@ -14,6 +16,8 @@ type ReceiptLog = { address: string; data: `0x${string}`; topics: readonly `0x${
  * with no unreviewed collateral debit/position burn in the same wallet receipt.
  */
 export function verifyWalletActionLogs(challenge: WalletActionChallenge, logs: readonly ReceiptLog[]): void {
+  if (challenge.review.terms.kind === 'wrap_collateral_to_pusd') return verifyCollateralWrapLogs(challenge, logs);
+  if (challenge.review.terms.kind === 'redeem_positions' && challenge.review.calls.some(c => same(c.target,walletSetupRequirements().contracts.router))) { reviewedRedemptionEvidence(challenge,logs); return; }
   const { review } = challenge, { contracts } = walletSetupRequirements();
   let out = 0n, delivered = 0n, burned = 0n, unwraps = 0;
   const approvals: bigint[] = [];
@@ -89,7 +93,7 @@ export function verifyWalletActionLogs(challenge: WalletActionChallenge, logs: r
     const expected = BigInt(review.terms.amountUnits);
     if (out !== expected || delivered !== expected || burned !== expected || unwraps !== 1
       || approvals.length < 2 || approvals[0] !== expected || approvals.at(-1) !== 0n) throw new Error('Exact underlying delivery, burn and cleared allowance are unconfirmed.');
-  } else {
+  } else if(review.terms.kind==='redeem_positions') {
     if (out !== 0n) throw new Error('Redemption cannot debit collateral.');
     const expected = new Map(review.terms.balances.map((balance) => {
       const match = /^(?:clob|combo):(\d+)$/.exec(balance.positionKey);
@@ -104,6 +108,7 @@ export function verifyWalletActionLogs(challenge: WalletActionChallenge, logs: r
 export function redemptionPayoutUnits(challenge: WalletActionChallenge, logs: readonly ReceiptLog[]): bigint {
   if (challenge.review.terms.kind !== 'redeem_positions') throw new Error('Exact redemption purpose required.');
   const contracts = walletSetupRequirements().contracts;
+  if(challenge.review.calls.some(c=>same(c.target,contracts.router)))return BigInt(reviewedRedemptionEvidence(challenge,logs).receivedUnits);
   const source = challenge.review.calls.some((c) => same(c.target, contracts.conditionalTokens)) ? contracts.conditionalTokens : contracts.positionManager;
   let received = 0n;
   for (const log of logs) {
@@ -116,7 +121,9 @@ export function redemptionPayoutUnits(challenge: WalletActionChallenge, logs: re
   }
   return received;
 }
-export type WalletReceiptAccounting = { receiptKey: string; transactionHash: string; receivedUnits: string; blockNumber: string; blockHash: string };
+export type WalletReceiptAccounting = { receiptKey: string; transactionHash: string; receivedUnits: string; blockNumber: string; blockHash: string;
+  positionPayouts?: { positionKey:string; burnedUnits:string; payoutUnits:string; evidenceId:string }[];
+  conversion?: { sourceAsset: string; outputAsset: string; sourceDebitUnits: string; deliveredUnits: string; clearedAllowance: '0'; consumedNonce: string } };
 export async function confirmedWalletActionEvidence(challenge: WalletActionChallenge, transactionHash: string, minimumConfirmations: number): Promise<WalletReceiptAccounting | null> {
   const minimum = z.number().int().min(1).max(1024).parse(minimumConfirmations);
   const { rpc, chainId } = z.object({ chainId: z.literal(137), rpc: z.url() }).parse(production);
@@ -129,14 +136,34 @@ export async function confirmedWalletActionEvidence(challenge: WalletActionChall
   if (head < receipt.blockNumber || head - receipt.blockNumber + 1n < BigInt(minimum)
     || !block.hash || !same(block.hash, receipt.blockHash)
     || block.timestamp < BigInt(Math.floor(Date.parse(challenge.review.issuedAt) / 1000))) return null;
-  if (challenge.review.terms.kind === 'fuel_purchase') {
+  if (challenge.review.terms.kind === 'fuel_purchase' || challenge.review.terms.kind === 'wrap_collateral_to_pusd') {
     const finalized = await client.getBlock({ blockTag: 'finalized' });
     if (!finalized.hash || finalized.number < receipt.blockNumber) return null;
   }
+  let conversion: WalletReceiptAccounting['conversion'];
+  if (challenge.review.terms.kind === 'wrap_collateral_to_pusd') {
+    const t = challenge.review.terms;
+    const [nonce, allowance, onrampCode, sourceCode, collateralCode, implementationCode, implementation] = await Promise.all([
+      client.readContract({ address: challenge.review.depositWallet as `0x${string}`, abi: parseAbi(['function nonce() view returns (uint256)']), functionName: 'nonce', blockNumber: receipt.blockNumber }),
+      client.readContract({ address: t.asset, abi: erc20Abi, functionName: 'allowance', args: [challenge.review.depositWallet as `0x${string}`, t.onramp], blockNumber: receipt.blockNumber }),
+      client.getCode({ address: t.onramp, blockNumber: receipt.blockNumber }),
+      client.getCode({ address: t.asset, blockNumber: receipt.blockNumber }),
+      client.getCode({ address: t.outputAsset, blockNumber: receipt.blockNumber }),
+      client.getCode({ address: t.deployment.collateralImplementation, blockNumber: receipt.blockNumber }),
+      client.getStorageAt({ address: t.outputAsset, slot: '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc', blockNumber: receipt.blockNumber }),
+    ]);
+    if (nonce !== BigInt(challenge.review.nonce) + 1n || allowance !== 0n || !implementation
+      || !same(`0x${implementation.slice(-40)}`, t.deployment.collateralImplementation)
+      || !onrampCode || !sourceCode || !collateralCode || !implementationCode
+      || keccak256(onrampCode) !== t.deployment.onrampCodeHash || keccak256(sourceCode) !== t.deployment.sourceCodeHash
+      || keccak256(collateralCode) !== t.deployment.collateralCodeHash || keccak256(implementationCode) !== t.deployment.collateralImplementationCodeHash) return null;
+    conversion = { sourceAsset: t.asset, outputAsset: t.outputAsset, sourceDebitUnits: t.amountUnits, deliveredUnits: t.amountUnits, clearedAllowance: '0', consumedNonce: nonce.toString() };
+  }
   verifyWalletActionLogs(challenge, receipt.logs);
   if ((await client.getBlock({ blockNumber: receipt.blockNumber })).hash !== receipt.blockHash) return null;
-  const received = challenge.review.terms.kind === 'redeem_positions' ? redemptionPayoutUnits(challenge, receipt.logs) : 0n;
-  return { receiptKey: `137:${transactionHash.toLowerCase()}:${challenge.review.walletId}`, transactionHash: transactionHash.toLowerCase(), receivedUnits: received.toString(), blockNumber: receipt.blockNumber.toString(), blockHash: receipt.blockHash };
+  const redeem = challenge.review.terms.kind === 'redeem_positions' && challenge.review.calls.some(c=>same(c.target,walletSetupRequirements().contracts.router)) ? reviewedRedemptionEvidence(challenge,receipt.logs) : null;
+  const received = redeem ? BigInt(redeem.receivedUnits) : challenge.review.terms.kind === 'redeem_positions' ? redemptionPayoutUnits(challenge, receipt.logs) : 0n;
+  return { ...(redeem ? {positionPayouts:redeem.positionPayouts} : {}), receiptKey: `137:${transactionHash.toLowerCase()}:${challenge.review.walletId}`, transactionHash: transactionHash.toLowerCase(), receivedUnits: received.toString(), blockNumber: receipt.blockNumber.toString(), blockHash: receipt.blockHash, ...(conversion ? { conversion } : {}) };
 }
 export async function confirmedWalletActionReceipt(challenge: WalletActionChallenge, transactionHash: string, minimumConfirmations: number): Promise<string | null> {
   return (await confirmedWalletActionEvidence(challenge, transactionHash, minimumConfirmations))?.receiptKey ?? null;

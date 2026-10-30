@@ -1,13 +1,13 @@
 import 'server-only';
 import { createPublicClient, PositionFilterType, SignerType, WalletType,
-  erc20TransferCall, routerRedeemCall, type SecureClient, type ServiceClient, type TransactionCall } from '@polymarket/client';
-import { fetchTransaction, isWalletDeployed, prepareErc20Transfer, prepareRedeemPositions, prepareGaslessTransaction } from '@polymarket/client/actions';
+  AssetType, erc20TransferCall, routerRedeemCall, type SecureClient, type ServiceClient, type TransactionCall } from '@polymarket/client';
+import { fetchTransaction, isWalletDeployed, prepareErc20Transfer, prepareRedeemPositions, prepareGaslessTransaction, updateBalanceAllowance, fetchBalanceAllowance } from '@polymarket/client/actions';
 import { RelayerExecuteResponseSchema } from '@polymarket/bindings/relayer';
 import { hashTypedData, verifyTypedData, type TypedData } from 'viem';
 import { z } from '@gambo/core/validation';
 import { parseUnits, positiveUnitsSchema } from '@gambo/core/money';
 import { walletBatchSchema, walletCallSchema, validateWalletActionChallenge, type WalletActionChallenge,
-  type WalletActionReview, type WalletBatch } from '@gambo/core/wallet-actions';
+  type WalletActionReview, type WalletBatch, collateralWrapCalls } from '@gambo/core/wallet-actions';
 import type { OwnedPosition } from '@gambo/core/portfolio';
 import { collateralUnwrapCalls } from '@gambo/core/collateral-offramp';
 import { walletSetupRequirements } from '../accounts/wallet';
@@ -99,8 +99,8 @@ export async function prepareSDKMoneyOut(input: { client: SecureClient; wallet: 
     expected = callsFromSDK([erc20TransferCall(terms.asset as never, terms.recipient as never, BigInt(terms.amountUnits))]);
     typedData = await captureBatch(await prepareGaslessTransaction(client, { metadata,
       calls: expected.map((call) => ({ to: call.target, value: 0n, data: call.data as `0x${string}` })) }), client.account.signer);
-  } else if (terms.kind === 'unwrap_collateral_to_usdce') {
-    expected = collateralUnwrapCalls(terms);
+  } else if (terms.kind === 'unwrap_collateral_to_usdce' || terms.kind === 'wrap_collateral_to_pusd') {
+    expected = terms.kind === 'wrap_collateral_to_pusd' ? collateralWrapCalls(terms) : collateralUnwrapCalls(terms);
     typedData = await captureBatch(await prepareGaslessTransaction(client, { metadata,
       calls: expected.map((call) => ({ to: call.target, value: 0n, data: call.data as `0x${string}` })) }), client.account.signer);
   } else {
@@ -148,6 +148,11 @@ export async function submitSDKMoneyOut(client: SecureClient, challenge: WalletA
 /** The original journal reference supplies ownership binding. A public SDK read
  * does not need a fresh signer, OPEN eligibility, L2 decryption or wallet deployment.
  */
+export async function refreshSDKConversionBalance(client: SecureClient) {
+  await updateBalanceAllowance(client, { assetType: AssetType.COLLATERAL });
+  // Current fetch, never a historical report or transaction resubmission.
+  return fetchBalanceAllowance(client, { assetType: AssetType.COLLATERAL }, { retries: 0, timeout: 8000 });
+}
 export async function readSDKMoneyOutStatus(client: Parameters<typeof fetchTransaction>[0], providerRef: string) {
   return fetchTransaction(client, { transactionId: providerRef }, { retries: 0, timeout: 8000 });
 }

@@ -35,6 +35,7 @@ async function rows(request:Request,ids:string[],roomId?:string){
 }
 export async function debugRead(request:Request,path:string){
  assertSandboxRequest(request);if(path==='debug/status')return debugStatus(request);
+ if(path.startsWith('debug/solo-proof/')){const owner=await sandboxActor(request),id=z.uuid().parse(path.slice('debug/solo-proof/'.length));return(await import('./solo-proof')).readSoloProof(owner,id);}
  if(path.startsWith('debug/chat-latest/')){const parts=path.split('/'),channel=z.enum(['imessage','whatsapp','telegram']).parse(parts[2]),owner=await sandboxActor(request),database=sandboxDatabase();let q=database.from('gambo_chat_conversations').select('id').eq('realm','sandbox').eq('delivery_mode','local').eq('channel',channel);
   if(parts[3]){const roomId=z.uuid().parse(parts[3]),room=await readSquadRoom(request,roomId,owner);if(!room.me)throw new ApiError(403,'SQUAD_JOIN_REQUIRED','Join first.');const links=await database.from('gambo_chat_links').select('conversation_id').eq('room_id',roomId).eq('owner_scope',owner).eq('realm','sandbox').limit(24);if(links.error)throw new ApiError(503,'CHAT_READ_UNAVAILABLE','Original chat link unavailable.');if(!links.data?.length)return{id:null};q=q.in('id',links.data.map((l)=>l.conversation_id));}else q=q.eq('owner_scope',owner);
   const r=await q.order('created_at',{ascending:false}).limit(1).maybeSingle();if(r.error)throw new ApiError(503,'CHAT_READ_UNAVAILABLE','Original chat unavailable.');return{id:r.data?.id??null};}
@@ -45,6 +46,7 @@ export async function debugRead(request:Request,path:string){
 export async function debugWrite(request:Request,path:string,raw:unknown){
  assertSandboxRequest(request);if(path==='debug/chat')return simulateChat(request,raw);
  const owner=await sandboxActor(request),db=sandboxDatabase();
+ if(path==='debug/solo-proof'){z.object({confirmOfflineProtocolProof:z.literal(true)}).strict().parse(raw);return(await import('./solo-proof')).startSoloProof(owner);}
  if(path==='debug/link'){const b=z.object({conversationId:z.uuid(),roomId:z.uuid(),shareOwnReceipts:z.literal(true)}).strict().parse(raw);const room=await readSquadRoom(request,b.roomId,owner);if(!room.me)throw new ApiError(403,'SQUAD_JOIN_REQUIRED','Join with your own practice account.');
   const linked=await db.from('gambo_chat_links').select('room_id').eq('conversation_id',b.conversationId).eq('room_id',b.roomId).eq('realm','sandbox').limit(1);if(linked.error||!linked.data?.length)throw new ApiError(403,'CHAT_LINK_REQUIRED','That chat is not linked to this room.');await linkLocalChat(db,b.conversationId,b.roomId,owner);return{linked:true,shareOwnReceipts:true};}
  if(path==='debug/run'){const b=z.object({id:z.uuid(),test:z.number().int().min(1).max(5),operationIds:z.array(z.uuid()).max(20),roomId:z.uuid().optional(),quoteId:z.uuid().optional(),summary:z.string().max(1000)}).strict().parse(raw);if(new Set(b.operationIds).size!==b.operationIds.length)throw new ApiError(400,'DEBUG_DUPLICATE_ID','Original operation IDs must be unique.');

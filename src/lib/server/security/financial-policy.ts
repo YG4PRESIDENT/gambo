@@ -3,7 +3,8 @@ import { executionEnvironment } from '@gambo/core/execution-env';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from '@gambo/core/validation';
 import { ApiError } from '../api-v1';
-import { COLLATERAL_OFFRAMP, POLYGON_USDCE } from '@gambo/core/collateral-offramp';
+import { collateralWrapTermsSchema, COLLATERAL_ONRAMP } from '@gambo/core/collateral-wrap';
+import { COLLATERAL_OFFRAMP, POLYGON_USDCE, POLYGON_COLLATERAL } from '@gambo/core/collateral-offramp';
 import { moneyAddressSchema } from '@gambo/core/funding';
 import { positiveUnitsSchema } from '@gambo/core/money';
 import type { Actor } from '../trading/bridge';
@@ -14,7 +15,7 @@ type JurisdictionEnvironment = Readonly<Record<string,string|undefined>>;
 const ref = z.string().min(1).max(300);
 export const financialAssessmentSchema = z.object({
   ownerId: z.uuid(), action: z.enum(['read','open','close','withdraw']), decision: z.enum(['allow','deny']),
-  purposes: z.array(z.enum(['buy','sell','read_execution','read_money','transfer_collateral_to_owner','redeem_positions','unwrap_collateral_to_usdce'])).min(1).max(7),
+  purposes: z.array(z.enum(['buy','sell','read_execution','read_money','transfer_collateral_to_owner','redeem_positions','unwrap_collateral_to_usdce','wrap_collateral_to_pusd'])).min(1).max(8),
   route: z.literal('polymarket-global'), country: z.string().regex(/^[A-Z]{2}$/), usState: z.string().regex(/^[A-Z]{2}$/).nullable(),
   providerEvidenceRef: ref, operatorEvidenceRef: ref, deploymentEvidenceRef: ref, sanctionsEvidenceRef: ref,
   checkedAt: z.number().int().nonnegative(), expiresAt: z.number().int().nonnegative(),
@@ -22,6 +23,10 @@ export const financialAssessmentSchema = z.object({
     builderRounding: z.literal('floor-bps-of-collateral') }).strict().nullable(),
   sponsorshipApprovalId: ref.nullable(), minimumConfirmations: z.number().int().min(1).max(1024),
   walletBinding: z.object({ ownerDid: z.string().startsWith('did:privy:'), walletId: z.uuid(), ownerEoa: moneyAddressSchema, depositWallet: moneyAddressSchema, chainId: z.literal(137) }).strict().optional(),
+  conversionApproval: z.object({chainId:z.literal(137),walletId:z.uuid(),depositWallet:moneyAddressSchema,
+    sourceAsset:moneyAddressSchema,outputAsset:z.literal(POLYGON_COLLATERAL),onramp:z.literal(COLLATERAL_ONRAMP),
+    recipient:moneyAddressSchema,amountUnits:positiveUnitsSchema,vault:moneyAddressSchema,
+    deployment:collateralWrapTermsSchema.shape.deployment,acceptanceEvidenceRef:ref}).strict().optional(),
   withdrawalDestination: z.object({ walletId: z.uuid(), depositWallet: moneyAddressSchema,
     recipient: moneyAddressSchema, amountUnits: positiveUnitsSchema, chainId: z.literal(137),
     offramp: z.literal(COLLATERAL_OFFRAMP), outputAsset: z.literal(POLYGON_USDCE), acceptanceEvidenceRef: ref }).strict().optional(),
@@ -90,7 +95,7 @@ export function createFinancialPolicy(db: SupabaseClient, options: { env?: Juris
       const fact=await this.assess(actor,'open');
       if(!fact.purposes.includes('buy'))throw new ApiError(403,'PURCHASE_NOT_PERMITTED','This assessment does not permit purchases.');
       const moneyOut=await this.assess(actor,'withdraw');
-      if(!moneyOut.purposes.includes('transfer_collateral_to_owner')||!moneyOut.sponsorshipApprovalId)throw new ApiError(503,'MONEY_OUT_NOT_READY','Verify the supported personal money-out route before enabling purchases or deposits.');
+      if(!moneyOut.purposes.some(p=>p==='transfer_collateral_to_owner'||p==='unwrap_collateral_to_usdce')||!moneyOut.sponsorshipApprovalId)throw new ApiError(503,'MONEY_OUT_NOT_READY','Verify the supported personal money-out route before enabling purchases or deposits.');
       return {ownerId:actor.id,action:'open',decision:fact.decision,checkedAt:fact.checkedAt,expiresAt:fact.expiresAt,source:'server-policy-adapter'};
     },
   };

@@ -1,6 +1,8 @@
 # Gambo — core product contract
 
-**v1.2 · After `7688c3f`, the founder requests informational Kalshi benchmarks, tracked-lot live Squad marks/exits, personal wallet setup/atomic accounting and separate infrastructure/capability health. Option A, guest-first, explicit authorization and independent custody remain locked. [Current four-gate implementation and evidence](implementation/FINAL-GATES.md); source/build proof is not customer/provider acceptance.** Provider capabilities below distinguish documented mechanisms from unverified account access. Implementation tasks: [BUILD-PLAN.md](BUILD-PLAN.md).
+**v1.3 · Solo financial acceptance now takes exclusive priority. Squads/Fuel/Chat/dashboard expansion is frozen. The Polygon Global adapter targets independently verified eligible non-US customers only; a future regulated US adapter is separate and not implemented. Business route selection does not itself establish customer/operator/provider/deployment permission. [Current financial-only work](implementation/SOLO-FINANCIAL-LOOP.md).**
+
+**Historical v1.2 scope · After `7688c3f`, the founder requests informational Kalshi benchmarks, tracked-lot live Squad marks/exits, personal wallet setup/atomic accounting and separate infrastructure/capability health. Option A, guest-first, explicit authorization and independent custody remain locked. [Current four-gate implementation and evidence](implementation/FINAL-GATES.md); source/build proof is not customer/provider acceptance.** Provider capabilities below distinguish documented mechanisms from unverified account access. Implementation tasks: [BUILD-PLAN.md](BUILD-PLAN.md).
 
 ## 1. The product
 
@@ -12,7 +14,7 @@ We’re building Gambo for iOS, Android and web to make backing your sports opin
 
 Solo is primary. Squads add collaborative drafting, not shared custody. **The client is React Native + Expo + Expo Router, with React Native Web for browser support.** Phase 1 targets iOS, Android and web—not a web-only product later wrapped in a WebView. Messages links open the installed app when configured, otherwise the equivalent web route; no forced installation. Web/PWA is a channel, not a substitute for the native clients.
 
-Next.js remains the backend/API and legacy read/share UI, not a native wrapper. An Expo workspace now exists for the universal client; shared domain/catalog/database work is retained. Its functional starter screens and local signing bridge are not the completed solo product. Persistent slips and local Solo/Squad journeys are implemented; phase-specific wallet setup and tracked-operation accounting are source-implemented; accepted funding, complete external-history coverage and physical/provider acceptance remain unverified.
+Next.js remains the backend/API and legacy read/share UI, not a native wrapper. An Expo workspace now exists for the universal client; shared domain/catalog/database work is retained. Its functional starter screens and local signing bridge are not the completed solo product. Persistent slips and local Solo/Squad journeys are implemented; phase-specific wallet setup and tracked-operation accounting are source-implemented; canonical external inventory/history and Basket execution are now source-connected with proof-bound completeness; accepted funding and physical/provider/customer acceptance remain unverified.
 
 **Coverage:** NFL and College Football first, NBA immediately afterward within Phase 1. Keep the ingestion/domain schema sport-agnostic, but enforce an NFL/CFB/NBA competition allowlist in discovery, backend queries and AI tools. Do not send an unrestricted venue catalog to the model.
 
@@ -55,11 +57,13 @@ Bank/card off-ramp and external-wallet transfer are different routes. Integrate 
 
 Attach the registered bytes32 Builder Code to supported signed orders and use the endpoint-specific documented account/builder authentication. Disclose actual builder/platform fees and all-in quote terms. Maker pricing is included in the quote; show a numeric spread only when a defensible comparable reference exists, otherwise label it unavailable rather than invent a fee.
 
+**V1 launch route:** eligible international/non-US customers on the existing Polygon CLOB V2 / Combo v3 adapter, only where actual customer, operator, venue, deployment and payment policies permit. Canada/LATAM/EU/APAC are not blanket approvals. US users cannot open through this global adapter; any regulated CFTC DCM route requires a separate future integration, not an env switch or Kalshi informational reference.
+
 **Jurisdiction configuration:** `ALLOWED_COUNTRIES` / `BLOCKED_COUNTRIES` / `BLOCKED_US_STATES` narrow new-position availability using independently verified customer facts. NY/NV are the initial app-level US blocks, not a conclusion that TX/OR/CA/FL or other states can use the installed global venue. Empty configuration fails closed; actual provider/operator/customer/deployment/sanctions permissions remain separate. Read, close and withdrawal need independent policies, not an OPEN denial propagated to all actions.
 
 **Architecture locked:** Expo → full Node API + durable Node worker → managed Postgres. Retain Privy, PostgreSQL locking and real money rails; no Cloudflare/Better Auth/D1/Superwall replacement. Implementation order is Node money-out → purchase → uncertainty, then native/web hooks, then dependency remediation and connected E2E.
 
-**Hosting:** London/Toronto are requested regions, not approved placement routes. Both appear in current venue restrictions. Use a provider-permitted deployment with actual customer/operator eligibility enforcement; never mask eligibility through the proxy. See [the provider audit](PROVIDER-AUDIT.md).
+**Hosting:** the historical London/Toronto request is not binding placement for this non-US launch and never an access workaround; neither region is an approved placement route by this business decision. Both appear in current venue restrictions. Use a provider-permitted deployment with actual customer/operator eligibility enforcement; never mask eligibility through the proxy. See [the provider audit](PROVIDER-AUDIT.md).
 
 ## 5. Phase 2: collaborative Squad draft → individual execution
 
@@ -79,11 +83,11 @@ Phase 1 builds the full solo journey on the universal React Native client for iO
 
 App Store/Google Play distribution needs developer accounts, business verification, accurate financial/gaming classification, applicable licenses/permissions and location/age controls. Native approval is not established by being non-custodial or building with Expo. Review the actual product with the stores/providers before promising availability. Do not disguise wagering behind a WebView or use store billing to fund real-money wagers.
 
-The founder has now requested Fuel, read-only cross-venue comparison and Squad Room development alongside consumer polish. These may run in the separately labeled local Sandbox while real Solo/provider acceptance remains incomplete. They do not confer trading authority. Never promise a safe winning parlay, substitute a different statistic for liquidity without explicit acceptance, label modeled offline prices as Kalshi observations, or call legwise opposing Combos a whole-slip inverse.
+Historical v1.2 added Fuel, read-only cross-venue comparison and Squad Rooms. **V1.3 freezes their expansion in favor of the Solo financial loop.** Existing features may run in the separately labeled local Sandbox while real Solo/provider acceptance remains incomplete. They do not confer trading authority. Never promise a safe winning parlay, substitute a different statistic for liquidity without explicit acceptance, label modeled offline prices as Kalshi observations, or call legwise opposing Combos a whole-slip inverse.
 
 **Done means:** an eligible user can understand, fund and authorize a supported bet, receive a truthful execution result, manage the actual position and obtain available proceeds through a supported withdrawal route. Interruptions cannot create duplicate trades, misleading receipts or lost operation state.
 
-Implementation includes the Expo consumer client, shared financial models, platform adapters, actual local PostgreSQL, Node quote/submission/SELL/wallet-action/receipt/recovery code and an isolated complete virtual-money Sandbox. Issuer intake, purpose-specific wallet setup and atomic tracked-operation accounting are implemented. Complete external-history coverage, live Basket aggregate execution and actual funding/off-ramp/hosted/device/financial acceptance remain separate. Historical simulator captures are not current native-binary acceptance. No public deployment, live order or money movement has been performed.
+Implementation includes the Expo consumer client, shared financial models, platform adapters, actual local PostgreSQL, Node quote/submission/SELL/wallet-action/receipt/recovery code and an isolated complete virtual-money Sandbox. Issuer intake, purpose-specific wallet setup and atomic tracked-operation accounting are implemented. Native-USDC/USDC.e conversion, live Basket parent/child execution and canonical external inventory/history/basis are now source-connected and tested with recorded transports. Per-wallet completeness remains proof-bound; actual funding/off-ramp/hosted/device/customer financial acceptance remains separate. Historical simulator captures are not current native-binary acceptance. No public deployment, live order or money movement has been performed.
 
 ## 7. Supertake and multiplayer acceptance boundaries
 

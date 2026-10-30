@@ -40,8 +40,8 @@ export const terminalExecutionStates: ReadonlySet<ExecutionState> = new Set(['fi
 
 export const terminalAcknowledgementSchema = z.object({
   operationId: z.uuid(), ownerId: z.uuid(), quoteId: z.uuid(), draftRevisionId: z.uuid(),
-  state: z.enum(['filled', 'failed', 'canceled']), acknowledgedAt: z.iso.datetime(),
-}).strict();
+  state: z.enum(['filled', 'partial', 'failed', 'canceled']), mode: z.literal('basket').optional(), acknowledgedAt: z.iso.datetime(),
+}).strict().superRefine((value,ctx)=>{if(value.state==='partial'&&value.mode!=='basket')ctx.addIssue({code:'custom',message:'Partial acknowledgement requires a terminal independent Basket.'});});
 export type TerminalAcknowledgement = z.infer<typeof terminalAcknowledgementSchema>;
 /** Called only after a fresh authenticated status read and an explicit acknowledgement. */
 export function acknowledgeOperation(raw: unknown, pending: { challengeId: string; quoteId: string; draftRevisionId: string }, ownerId: string, now = new Date()): TerminalAcknowledgement {

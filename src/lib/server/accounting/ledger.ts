@@ -1,6 +1,6 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { createPublicClient, decodeEventLog, erc20Abi, http } from 'viem';
+import { createPublicClient, http } from 'viem';
 import { polygon } from 'viem/chains';
 import { production } from '@polymarket/client';
 import { z } from '@gambo/core/validation';
@@ -9,7 +9,9 @@ import { executionFillSchema } from '@gambo/core/operations';
 import { sellFillSchema } from '@gambo/core/sell-signing';
 import { walletActionChallengeSchema } from '@gambo/core/wallet-actions';
 import { POLYGON_COLLATERAL, POLYGON_USDCE } from '@gambo/core/collateral-offramp';
-import { verifyWalletActionLogs } from '../withdrawals/receipt';
+import { verifyWalletActionLogs, confirmedWalletActionEvidence } from '../withdrawals/receipt';
+import { reviewedRedemptionEvidence } from './history-redemptions';
+import { tickWalletHistory } from './history-reconciler';
 const cash = (asset: string) => `erc20:137:${asset.toLowerCase()}`;
 const position = (kind: string, id: string) => `polymarket:137:${kind}:${id}`;
 const posting = (account: LedgerEntry['postings'][number]['account'], asset: string, delta: bigint) => ({ account, asset, delta: delta.toString() });
@@ -19,7 +21,7 @@ function entry(work: Pick<Work,'source_kind'|'operation_id'|'owner_id'|'wallet_i
   return ledgerEntrySchema.parse({ eventKey: `${purpose}:${work.operation_id}:${item}`, ownerId: work.owner_id, walletId: work.wallet_id, purpose, sourceOperation: work.operation_id,
     sourceItem: item, chainId: 137, transactionHash: hash.toLowerCase(), verified: true, evidenceScope: 'canonical-confirmed-original-journal', postings });
 }
-export async function ledgerEntriesForOperation(db: SupabaseClient, work: Pick<Work,'source_kind'|'operation_id'|'owner_id'|'wallet_id'>): Promise<LedgerEntry[]> {
+export async function ledgerEntriesForOperation(db: SupabaseClient, work: Pick<Work,'source_kind'|'operation_id'|'owner_id'|'wallet_id'>, onRedemptionEvidence?: (proof: Record<string,unknown>) => void): Promise<LedgerEntry[]> {
   const table = work.source_kind === 'BUY' ? 'gambo_signing_challenges' : work.source_kind === 'SELL' ? 'gambo_sell_operations' : 'gambo_wallet_actions';
   const r = await db.from(table).select('*').eq('id', work.operation_id).eq('owner_id', work.owner_id).eq('wallet_id', work.wallet_id).single();
   if (r.error || !r.data) throw new Error('Original ledger source unavailable.');
@@ -49,21 +51,28 @@ export async function ledgerEntriesForOperation(db: SupabaseClient, work: Pick<W
     if(await rpc.getChainId()!==137)throw new Error('Ledger chain mismatch.');
     const receipt=await rpc.getTransactionReceipt({hash:row.transaction_hash});
     if(receipt.status!=='success'||receipt.transactionHash.toLowerCase()!==row.transaction_hash.toLowerCase()||(await rpc.getBlock({blockNumber:receipt.blockNumber})).hash!==receipt.blockHash)throw new Error('Canonical receipt required.');
-    verifyWalletActionLogs(challenge,receipt.logs);
+    const redemption = terms.kind==='redeem_positions' ? reviewedRedemptionEvidence(challenge,receipt.logs) : null;
+    if (!redemption) verifyWalletActionLogs(challenge,receipt.logs);
+    if (redemption) onRedemptionEvidence?.({...redemption,transactionHash:row.transaction_hash,receiptKey:row.receipt_key,blockNumber:receipt.blockNumber.toString(),blockHash:receipt.blockHash});
     let purpose:LedgerEntry['purpose'],postings:LedgerEntry['postings'];
-    if(terms.kind==='fuel_purchase'){
+    if(terms.kind==='wrap_collateral_to_pusd'){
+      const proof=await confirmedWalletActionEvidence(challenge,row.transaction_hash,1);
+      if(!proof?.conversion)throw new Error('Exact canonical conversion evidence required.');
+      const units=BigInt(terms.amountUnits);purpose='COLLATERAL_CONVERSION';postings=[posting('wallet',cash(terms.asset),-units),posting('vault',cash(terms.asset),units),posting('wallet',cash(terms.outputAsset),units),posting('vault',cash(terms.outputAsset),-units)];
+    }else if(terms.kind==='fuel_purchase'){
       if((await rpc.getBlock({blockTag:'finalized'})).number<receipt.blockNumber)throw new Error('Fuel finality required.');
       const asset=cash(terms.asset);purpose='FUEL_PURCHASE';postings=[posting('wallet',asset,-4990000n),posting('treasury',asset,4990000n),posting('fuel_balance','gambo:fuel:credits',20n),posting('fuel_issuer','gambo:fuel:credits',-20n)];
     }else if(terms.kind==='unwrap_collateral_to_usdce'){
       const units=BigInt(terms.amountUnits);purpose='UNWRAP_WITHDRAW';postings=[posting('wallet',collateral,-units),posting('burn',collateral,units),posting('external_recipient',cash(POLYGON_USDCE),units),posting('vault',cash(POLYGON_USDCE),-units)];
     }else if(terms.kind==='transfer_collateral_to_owner'){
       const units=BigInt(terms.amountUnits);purpose='OWNER_TRANSFER';postings=[posting('wallet',collateral,-units),posting('external_recipient',collateral,units)];
-    }else{
-      let received=0n;for(const log of receipt.logs){if(log.address.toLowerCase()!==POLYGON_COLLATERAL.toLowerCase())continue;let event;try{event=decodeEventLog({abi:erc20Abi,data:log.data,topics:log.topics});}catch{continue;}
-        if(event.eventName==='Transfer'&&event.args.to.toLowerCase()===challenge.review.depositWallet.toLowerCase())received+=event.args.value;}
+    }else if(terms.kind==='redeem_positions'){
+      if (!redemption) throw new Error('Exact per-position redemption evidence required.');
+      const received=BigInt(redemption.receivedUnits);
       purpose='REDEEM';postings=[posting('wallet',collateral,received),posting('venue',collateral,-received)];
       for(const balance of terms.balances){const [kind,id]=balance.positionKey.split(':'),asset=position(kind!,id!),units=BigInt(balance.units);postings.push(posting('wallet',asset,-units),posting('burn',asset,units));}
     }
+    else throw new Error('Unsupported wallet accounting purpose.');
     if((await rpc.getBlock({blockNumber:receipt.blockNumber})).hash!==receipt.blockHash)throw new Error('Ledger block changed.');
     result.push(entry(work,purpose,row.receipt_key,row.transaction_hash,postings));
   }
@@ -76,6 +85,9 @@ export async function reconcileFinancialLedger(db:SupabaseClient){
   for(const job of jobs){let success=false;try{for(const value of await ledgerEntriesForOperation(db,job)){const saved=await db.rpc('gambo_append_ledger',{p_entry:value});if(saved.error||saved.data!==true)throw new Error('Original ledger append unconfirmed.');}success=true;}catch{/* Preserve original financial identities and retry READ only. */}
     const finished=await db.rpc('gambo_finish_ledger',{p_kind:job.source_kind,p_id:job.operation_id,p_lease:job.lease,p_version:job.version,p_success:success});if(finished.error)throw new Error('Ledger lease completion unconfirmed.');}
   await backfillAtomicAccounting(db);
+  // Read-only discovery/receipt recovery has its own durable leases. Failure is
+  // visible as partial history, never authority to retry an original trade.
+  try { await tickWalletHistory(db); } catch { /* Keep original-operation recovery independent. */ }
   const check=await db.rpc('gambo_accounting_invariants');
   if(check.error || check.data?.balanced!==true || Number(check.data?.reservationViolations)!==0 || Number(check.data?.lotViolations)!==0)throw new Error('Accounting invariant check failed; no financial action is retried.');
   return jobs.length;
@@ -86,9 +98,9 @@ async function backfillAtomicAccounting(db:SupabaseClient){
   for(const work of candidates){
     let evidence:unknown=null;
     if(['partially_filled','filled','confirmed'].includes(work.state)){
-      const entries=await ledgerEntriesForOperation(db,work);
+      const entries=await ledgerEntriesForOperation(db,work,(proof)=>{ evidence=proof; });
       const redemption=entries.find((e)=>e.purpose==='REDEEM');
-      if(redemption){const received=redemption.postings.filter((p)=>p.account==='wallet'&&p.asset===cash(POLYGON_COLLATERAL)).reduce((s,p)=>s+BigInt(p.delta),0n);
+      if(redemption && evidence===null){const received=redemption.postings.filter((p)=>p.account==='wallet'&&p.asset===cash(POLYGON_COLLATERAL)).reduce((s,p)=>s+BigInt(p.delta),0n);
         evidence={receivedUnits:received.toString(),transactionHash:redemption.transactionHash,receiptKey:redemption.sourceItem};}
     }
     const saved=await db.rpc('gambo_backfill_operation',{p_kind:work.source_kind,p_id:work.operation_id,p_evidence:evidence});if(saved.error)throw new Error('Original accounting backfill unconfirmed.');

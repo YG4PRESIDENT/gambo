@@ -8,6 +8,7 @@ import { createNodeExecutionObserver } from './node-provider';
 import { recoveryStore } from './journal';
 import { runNodeSellRecovery } from '../exits/recovery';
 import { runExecutionRecovery } from './recovery';
+import { recoverUnsentBasketChildren } from '../trading/basket-runtime';
 
 /** A real finite Node scheduler job with PostgreSQL SKIP LOCKED leases, bounded
  * retries/backoff and exact original operations. Defaults OFF. Nothing in this
@@ -17,6 +18,7 @@ export async function runNodeFinancialRecovery(db:SupabaseClient,options:{enable
   const enabled=options.enabled??process.env.GAMBO_RECONCILIATION_ENABLED==='true';
   if(!enabled)return {enabled:false,buyInspected:0,sellInspected:0,walletInspected:0};
   const limit=z.number().int().min(1).max(5).parse(options.limit??5),policy=createFinancialPolicy(db);
+  const basketUnsentReleased=await recoverUnsentBasketChildren(db,limit);
   const buys=await runExecutionRecovery({enabled:true,limit,store:recoveryStore(db),provider:createNodeExecutionObserver(db,{policy}),
     async authorizeRead(record){const fact=await policy.assess({id:record.ownerId},'read');if(fact.walletBinding?.walletId!==record.walletId)throw new Error('Original READ wallet assessment changed.');}});
   const sells=await runNodeSellRecovery(db,limit);
@@ -38,5 +40,5 @@ export async function runNodeFinancialRecovery(db:SupabaseClient,options:{enable
     const finished=await db.rpc('gambo_finish_wallet_recovery',{p_id:lease.operation_id,p_owner:lease.owner_id,p_lease:lease.lease});
     if(finished.error||finished.data!==true)throw new Error('Recovery lease finish unconfirmed');
   }
-  return {enabled:true,buyInspected:buys.inspected,sellInspected:sells,walletInspected:leases.length};
+  return {enabled:true,buyInspected:buys.inspected,sellInspected:sells,walletInspected:leases.length,basketUnsentReleased};
 }

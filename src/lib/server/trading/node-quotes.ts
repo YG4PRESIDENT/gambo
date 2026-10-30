@@ -13,6 +13,9 @@ import { createComboQuote, createSDKComboRequestPort, type ComboUnderlyingLeg } 
 import { createSDKSingleQuoteDependencies, singleQuoteFactory, type QuoteRuntimePorts } from './quote-runtime';
 import { createSDKSession, type SDKSession, type VenueCredentials } from './sdk-signing';
 import type { QuoteCreationContext } from './quote-contract';
+import { createBasketQuote } from './baskets';
+import { createBasketSingleChild, type SingleQuoteDependencies } from './quotes';
+import type { PreparedOrder } from './sdk-signing';
 
 const feeWire = z.object({fd:z.object({r:z.number().min(0).max(1),e:z.number().int().min(0).max(8)}),nr:z.boolean()});
 const builderWire=z.object({builder_maker_fee_rate_bps:z.number().int().min(0).max(50),builder_taker_fee_rate_bps:z.number().int().min(0).max(100)});
@@ -56,11 +59,7 @@ export function createNodeQuotePorts(db:SupabaseClient,options:{
     if(!fact.feePolicy)throw new ApiError(503,'FEE_POLICY_UNAVAILABLE','Verified venue/builder fee calculation is required.');
     return fact;
   };
-  return {
-    now,
-    async authorizeOpen(request,actor){await policy.assessOpen(request,actor);},
-    factories:{
-      single:singleQuoteFactory(async(context)=>{
+  const singleDependencies=async(context:QuoteCreationContext):Promise<SingleQuoteDependencies>=>{
         const fact=await assess(context),sdk=await session(context);
         return createSDKSingleQuoteDependencies(sdk,{loadEvent,now,
           async verifyEvidence({conditionId,builderCode,book,market,builder,now:observed}){
@@ -80,7 +79,34 @@ export function createNodeQuotePorts(db:SupabaseClient,options:{
             }};
           },
         });
-      }),
+      };
+  return {
+    now,
+    async authorizeOpen(request,actor){await policy.assessOpen(request,actor);},
+    factories:{
+      single:singleQuoteFactory(singleDependencies),
+      async basket(context){
+        return createBasketQuote(context,{
+          now,assertOpenAllowed:async()=>{await assess(context);},
+          // This is software capability only. Independent policy still gates prepare/claim.
+          authorization:{async assertReady(){await assess(context);}},
+          async quoteChild(ctx,child){
+            const deps=await singleDependencies(ctx);
+            let original:PreparedOrder|null=null;
+            const result=await createBasketSingleChild(ctx,child,{...deps,async prepare(plan){
+              if(original)throw new ApiError(409,'BASKET_ORIGINAL_ALREADY_CAPTURED','No replacement Basket envelope is permitted.');
+              original=await deps.prepare(plan);return original;
+            }});
+            if(!original)throw new ApiError(503,'BASKET_ENVELOPE_MISSING','The original child envelope was not captured.');
+            return {...result,prepared:original};
+          },
+          async persist(receipt){
+            const {error}=await db.from('gambo_basket_quote_evidence').insert({quote_id:receipt.terms.quote.id,
+              owner_id:context.actor.id,wallet_id:context.wallet.id,payload:receipt});
+            if(error)throw new ApiError(503,'BASKET_EVIDENCE_UNAVAILABLE','Original Basket envelopes could not be stored. No order was placed.');
+          },
+        });
+      },
       async combo(context){
         const fact=await assess(context),sdk=await session(context);
         const bps=await readBuilderBps(sdk.client,context.builderCode);

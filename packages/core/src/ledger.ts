@@ -2,7 +2,7 @@ import { z } from './validation';
 import { unitsSchema } from './money';
 const signedUnits = z.string().regex(/^-?(0|[1-9]\d*)$/).refine((v) => unitsSchema.safeParse(v.replace(/^-/, '')).success);
 export const ledgerEntrySchema = z.object({ eventKey: z.string().min(1).max(1024), ownerId: z.uuid(), walletId: z.uuid(),
-  purpose: z.enum(['BUY', 'SELL', 'REDEEM', 'UNWRAP_WITHDRAW', 'FUEL_PURCHASE', 'OWNER_TRANSFER']), sourceOperation: z.uuid(), sourceItem: z.string().min(1).max(512),
+  purpose: z.enum(['BUY', 'SELL', 'REDEEM', 'UNWRAP_WITHDRAW','COLLATERAL_CONVERSION', 'FUEL_PURCHASE', 'OWNER_TRANSFER']), sourceOperation: z.uuid(), sourceItem: z.string().min(1).max(512),
   chainId: z.literal(137), transactionHash: z.string().regex(/^0x[0-9a-f]{64}$/), verified: z.literal(true),
   evidenceScope: z.literal('canonical-confirmed-original-journal'), postings: z.array(z.object({ account: z.enum(['wallet','venue','platform_fee','builder_fee','external_recipient','burn','vault','treasury','fuel_balance','fuel_issuer']),
     asset: z.string().min(1).max(200), delta: signedUnits }).strict()).min(2).max(32) }).strict().superRefine((v, ctx) => {

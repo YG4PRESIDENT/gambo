@@ -18,6 +18,14 @@ export function createNodeMoneyOutPolicy(db:SupabaseClient):MoneyOutPolicyAdapte
     if (fact.walletBinding?.walletId !== wallet.id) throw new ApiError(403,'POLICY_WALLET_BINDING_CHANGED','This purpose assessment belongs to another original wallet.');
     const required=action==='read'?'read_money':purpose;
     if(!fact.purposes.some((value)=>value===required))throw new ApiError(403,'MONEY_PURPOSE_NOT_PERMITTED','This assessment does not permit the requested money purpose.');
+    if (action === 'withdraw' && purpose === 'wrap_collateral_to_pusd') {
+      const open=await policy.assess(actor,'open');
+      const approved=fact.conversionApproval;
+      if(open.walletBinding?.walletId!==wallet.id||open.country!==fact.country||!open.purposes.includes('wrap_collateral_to_pusd')
+        ||!destination||!approved||approved.walletId!==wallet.id||approved.depositWallet.toLowerCase()!==wallet.depositWallet.toLowerCase()
+        ||approved.recipient.toLowerCase()!==wallet.depositWallet.toLowerCase()||approved.recipient.toLowerCase()!==destination.recipient.toLowerCase()
+        ||approved.amountUnits!==destination.amountUnits||approved.sourceAsset.toLowerCase()!==destination.asset?.toLowerCase())throw new ApiError(403,'CONVERSION_ACCEPTANCE_UNVERIFIED','Review the exact independently accepted source, deployment, amount and personal conversion route.');
+    }
     if (action === 'withdraw' && purpose === 'unwrap_collateral_to_usdce') {
       const approved = fact.withdrawalDestination;
       if (!destination || !approved || approved.walletId !== wallet.id
@@ -26,6 +34,7 @@ export function createNodeMoneyOutPolicy(db:SupabaseClient):MoneyOutPolicyAdapte
         || approved.amountUnits !== destination.amountUnits) throw new ApiError(403,'WITHDRAWAL_DESTINATION_NOT_VERIFIED','Review a supported withdrawal destination for this exact amount.');
     }
     return {evidence:{ownerId:actor.id,action,decision:fact.decision,checkedAt:fact.checkedAt,expiresAt:fact.expiresAt,source:'server-policy-adapter'},
-      sponsorshipApprovalId:fact.sponsorshipApprovalId??undefined,minimumConfirmations:fact.minimumConfirmations};
+      sponsorshipApprovalId:fact.sponsorshipApprovalId??undefined,minimumConfirmations:fact.minimumConfirmations,
+      ...(purpose==='wrap_collateral_to_pusd'?{conversionApproval:fact.conversionApproval}: {})};
   }};
 }

@@ -9,6 +9,7 @@ import { publishLiveSquadReceipts } from '../src/lib/server/squads/live';
 import { refreshLiveSquadMarks } from '../src/lib/server/squads/marks';
 import { runMessagingRecovery } from '../src/lib/server/messaging/runtime';
 import { recoverWalletProvisioning } from '../src/lib/server/accounts/provisioning';
+import { recoverConversionRefresh } from '../src/lib/server/funding/wrap-recovery';
 // Money recovery remains observation-only. Social messaging has its own durable,
 // explicitly enabled delivery gate; it never signs/prepares/resubmits money.
 async function main() {
@@ -32,13 +33,14 @@ async function main() {
   try { do {
     try {
       health = 'ticking'; await pulse(health); const result = await runNodeFinancialRecovery(db, { enabled: true, limit: 5 });
+      const conversionRefreshInspected = mode === 'live' ? await recoverConversionRefresh(db) : 0;
       const setupInspected = mode === 'live' ? await recoverWalletProvisioning(db) : 0;
       const fuelInspected = mode === 'live' ? await recoverFuelPurchases(db) : 0;
       const ledgerInspected = mode === 'live' ? await reconcileFinancialLedger(db) : 0;
       const squadInspected = mode === 'live' ? await publishLiveSquadReceipts(db) : 0;
       await marks();
       const chatInspected=await chat().catch(()=>({inbox:0,outbound:0,unconfirmed:true}));
-      health = 'ok'; await pulse(health); console.log(JSON.stringify({ ...result, setupInspected, fuelInspected, ledgerInspected, squadInspected, chatInspected }));
+      health = 'ok'; await pulse(health); console.log(JSON.stringify({ ...result, setupInspected, conversionRefreshInspected, fuelInspected, ledgerInspected, squadInspected, chatInspected }));
     } catch { health = 'degraded'; await pulse(health).catch(() => undefined); console.error(JSON.stringify({ code: 'RECOVERY_TICK_UNCONFIRMED', mayResubmit: false })); if (!watch) process.exitCode = 1; }
     if (watch && !stop.signal.aborted) try { await setTimeout(30000, undefined, { signal: stop.signal }); } catch { /* drain original bounded reads */ }
   } while (watch && !stop.signal.aborted); }

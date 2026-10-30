@@ -6,7 +6,8 @@ export type BasketAuthorizationTerms = {
   version: 'gambo-basket-v1'; mode: 'basket';
   settlement: 'independent'; partialExecution: true; automaticUnwind: false;
   ownerEoa: string; depositWallet: string; quote: BuyQuote;
-  children: { legKey: string; allInCapUnits: string; execution: ExecutableQuote }[];
+  weightsBps?: number[]; budgetUnits?: string;
+  children: { legKey: string; allInCapUnits: string; execution: ExecutableQuote; prepared?: import('../sdk-signing').PreparedOrder }[];
 };
 
 /** Stable JSON for a server-owned terms commitment, NOT a signature or spending consent. */

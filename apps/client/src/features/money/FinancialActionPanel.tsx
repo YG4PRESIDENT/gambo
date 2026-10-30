@@ -8,6 +8,7 @@ import { sellOperationViewSchema, validateSellChallenge, type SellOperationView 
 import { walletActionViewSchema, validateWalletActionChallenge, type WalletActionView } from '@gambo/core/wallet-actions';
 import type { RedemptionTarget } from '@gambo/core/redemption';
 import { FUEL_USDC } from '@gambo/core/fuel';
+import { POLYGON_NATIVE_USDC } from '@gambo/core/collateral-wrap';
 import type { FuelWalletTerms } from '@gambo/core/fuel-wallet';
 import { apiV1Request } from '../../api';
 import { ActionButton } from '../../components/ActionButton';
@@ -16,7 +17,7 @@ import { dismissFinancialReference, getFinancialReference, hydrateFinancialRefer
 import { useGamboWallet } from '../../wallet/useGamboWallet';
 
 type RecordView = { kind: 'sell'; value: SellOperationView } | { kind: 'wallet'; value: WalletActionView };
-export type FinancialAction = { kind: 'sell'; positionKey: string; sizeUnits: string } | { kind: 'redeem'; target: RedemptionTarget }
+export type FinancialAction = { kind:'wrap'; sourceAsset:string } | { kind: 'sell'; positionKey: string; sizeUnits: string } | { kind: 'redeem'; target: RedemptionTarget }
   | { kind: 'fuel'; asset: FuelWalletTerms['asset']; platform: FuelWalletTerms['platform']; operationId?: string };
 function endpoint(kind: FinancialMarker['kind']) { return kind === 'sell' ? '/api/v1/exits' : '/api/v1/wallet/actions'; }
 function parseView(kind: FinancialMarker['kind'], raw: unknown): RecordView {
@@ -88,6 +89,9 @@ export function FinancialActionPanel({ action }: { action?: FinancialAction }) {
         : await apiV1Request<unknown>('/api/v1/wallet/actions', { token, body: { action: 'prepare', kind: 'fuel_purchase', asset: action.asset, platform: action.platform, idempotencyKey: randomUUID() } });
       guard(); next = parseView('wallet', raw);
       if (next.kind !== 'wallet' || next.value.challenge.review.terms.kind !== 'fuel_purchase') throw new Error('Original operation is not a Fuel purchase.');
+    } else if (action?.kind === 'wrap') {
+      next=parseView('wallet',await apiV1Request<unknown>('/api/v1/funding/conversion',{token,body:{action:'prepare',kind:'wrap_collateral_to_pusd',sourceAsset:action.sourceAsset,amountUnits:parseUnits(amount).toString(),idempotencyKey:randomUUID()}}));guard();
+      if(next.kind!=='wallet'||next.value.challenge.review.terms.kind!=='wrap_collateral_to_pusd')throw new Error('Original operation is not the exact conversion.');
     } else if (action?.kind === 'sell') {
       const result = await apiV1Request<{ quote: unknown }>('/api/v1/exits', { token, body: { action: 'quote', positionKey: action.positionKey, sizeUnits: action.sizeUnits } }); guard();
       const quote = exitQuoteSchema.parse(result.quote);
@@ -153,10 +157,11 @@ export function FinancialActionPanel({ action }: { action?: FinancialAction }) {
   }); }
   const visible = belongs && record && marker && record.value.id === marker.operationId ? record : null;
   const isFuel = visible?.kind === 'wallet' && visible.value.challenge.review.terms.kind === 'fuel_purchase';
+  const isWrap = visible?.kind === 'wallet' && visible.value.challenge.review.terms.kind === 'wrap_collateral_to_pusd';
   const expiresAt = visible ? visible.kind === 'sell' ? visible.value.challenge.quote.expiresAt : visible.value.challenge.review.expiresAt : null;
   const seconds = expiresAt ? Math.max(0, Math.ceil((Date.parse(expiresAt) - now) / 1000)) : 0;
   return <View style={{ gap: 14, borderWidth: 1, borderColor: '#c9d7c7', borderRadius: 14, padding: 18 }}>
-    <Text accessibilityRole="header" style={{ fontSize: 21, fontWeight: '700' }}>{action?.kind === 'fuel' ? marker && !isFuel ? 'Original financial operation' : 'Review Fuel payment' : action?.kind === 'sell' ? 'Review cash-out' : action?.kind === 'redeem' ? 'Collect winnings' : 'Withdraw'}</Text>
+    <Text accessibilityRole="header" style={{ fontSize: 21, fontWeight: '700' }}>{action?.kind==='wrap'?'Convert funded collateral to pUSD':action?.kind === 'fuel' ? marker && !isFuel ? 'Original financial operation' : 'Review Fuel payment' : action?.kind === 'sell' ? 'Review cash-out' : action?.kind === 'redeem' ? 'Collect winnings' : 'Withdraw'}</Text>
     {!reference.ready ? <><Text accessibilityRole="alert">{reference.error || 'Restoring the original financial reference…'}</Text>{reference.error ? <ActionButton title="Retry original reference restore (do not overwrite)" secondary onPress={() => void hydrateFinancialReference()} /> : null}</> : null}
     {marker && !belongs ? <Text accessibilityRole="alert">Sign back in to the original personal wallet to recover its operation. Another account cannot replace it.</Text> : null}
     {!marker ? <>
@@ -164,8 +169,8 @@ export function FinancialActionPanel({ action }: { action?: FinancialAction }) {
         <TextInput accessibilityLabel="Withdrawal destination" maxLength={42} value={recipient} onChangeText={setRecipient} placeholder={wallet.address ?? 'Polygon withdrawal address'} autoCapitalize="none" style={{ padding: 14, borderWidth: 1, borderColor: '#bbb', borderRadius: 8 }} />
         <Text style={{ fontSize: 12 }}>Delivery: USDC.e · Polygon</Text>
         <TextInput accessibilityLabel="Withdrawal amount ($)" keyboardType="decimal-pad" maxLength={40} value={amount} onChangeText={setAmount} placeholder="Amount ($)" style={{ padding: 14, borderWidth: 1, borderColor: '#bbb', borderRadius: 8 }} />
-      </> : action.kind === 'sell' ? <><Text selectable>{action.positionKey}</Text><Text>Requested sale: {formatUnits(BigInt(action.sizeUnits))} shares. No automatic downsize or replacement.</Text></> : action.kind === 'redeem' ? <Text selectable>Target: {action.target.kind === 'combo' ? action.target.positionId : action.target.conditionId}</Text> : <Text>Separate $4.99 / +20 Fuel pack. Review the exact treasury, token and sponsorship before signing.</Text>}
-      <ActionButton title={wallet.authenticated ? action?.kind === 'fuel' ? 'Review $4.99 / +20 Fuel' : 'Review withdrawal' : 'Continue to review'} disabled={!reference.ready || busy || (!action && wallet.authenticated && !amount.trim())} onPress={() => void prepare()} />
+      </> : action.kind==='wrap'?<><Text>Source: {action.sourceAsset.toLowerCase()===POLYGON_NATIVE_USDC.toLowerCase()?'native Polygon USDC':'Polygon USDC.e'}. Delivery: pUSD into your same personal Deposit Wallet. Funding completion never authorizes this signature or a wager.</Text><TextInput accessibilityLabel="Conversion amount ($)" keyboardType="decimal-pad" maxLength={40} value={amount} onChangeText={setAmount} placeholder="Exact amount ($)" style={{padding:14,borderWidth:1,borderColor:'#bbb',borderRadius:8}}/></>:action.kind === 'sell' ? <><Text selectable>{action.positionKey}</Text><Text>Requested sale: {formatUnits(BigInt(action.sizeUnits))} shares. No automatic downsize or replacement.</Text></> : action.kind === 'redeem' ? <Text selectable>Target: {action.target.kind === 'combo' ? action.target.positionId : action.target.conditionId}</Text> : <Text>Separate $4.99 / +20 Fuel pack. Review the exact treasury, token and sponsorship before signing.</Text>}
+      <ActionButton title={wallet.authenticated ? action?.kind==='wrap'?'Review exact source → pUSD conversion':action?.kind === 'fuel' ? 'Review $4.99 / +20 Fuel' : 'Review withdrawal' : 'Continue to review'} disabled={!reference.ready || busy || ((!action||action.kind==='wrap') && wallet.authenticated && !amount.trim())} onPress={() => void prepare()} />
 
     </> : null}
     {belongs ? <><Text selectable>Original {marker!.kind} operation {marker!.operationId}</Text><Text>Local phase: {marker!.phase}. Never automatically re-signed or resubmitted.</Text>
@@ -184,14 +189,15 @@ export function FinancialActionPanel({ action }: { action?: FinancialAction }) {
         {visible.value.fills.map((fill) => <Text selectable key={fill.id}>Confirmed sale: {formatUnits(BigInt(fill.quantityUnits))} shares · ${formatUnits(BigInt(fill.netReceiveUnits))} net · {fill.transactionHash}</Text>)}
       </> : <>
         <Text selectable>Personal Deposit Wallet {visible.value.challenge.review.depositWallet}</Text>
-        {'amountUnits' in visible.value.challenge.review.terms ? <><Text>{isFuel ? 'Fuel payment' : 'Withdrawal'}: ${formatUnits(BigInt(visible.value.challenge.review.terms.amountUnits))}{visible.value.challenge.review.terms.kind === 'fuel_purchase' ? ` ${visible.value.challenge.review.terms.asset === FUEL_USDC ? 'native USDC' : 'pUSD'} / +20 Fuel` : ''}</Text><Text selectable>Recipient: {visible.value.challenge.review.terms.recipient}</Text></> : visible.value.challenge.review.terms.balances.map((balance) => <Text key={balance.positionKey}>{balance.positionKey}: redeem exactly {formatUnits(BigInt(balance.units))} shares</Text>)}
+        {'amountUnits' in visible.value.challenge.review.terms ? <><Text>{isWrap?'Conversion':isFuel ? 'Fuel payment' : 'Withdrawal'}: ${formatUnits(BigInt(visible.value.challenge.review.terms.amountUnits))}{visible.value.challenge.review.terms.kind === 'fuel_purchase' ? ` ${visible.value.challenge.review.terms.asset === FUEL_USDC ? 'native USDC' : 'pUSD'} / +20 Fuel` : ''}</Text><Text selectable>Recipient: {visible.value.challenge.review.terms.recipient}</Text></> : visible.value.challenge.review.terms.balances.map((balance) => <Text key={balance.positionKey}>{balance.positionKey}: redeem exactly {formatUnits(BigInt(balance.units))} shares</Text>)}
+        {visible.value.challenge.review.terms.kind==='wrap_collateral_to_pusd'?<Text selectable>Exact source {visible.value.challenge.review.terms.asset} → pUSD · finite approval → wrap → clear. This is not a bet. Collateral cache refresh follows canonical confirmation; refresh failure cannot resubmit conversion.</Text>:null}
         <Text>Network fee: covered</Text>
         {visible.value.transactionHash ? <Text selectable>Original transaction {visible.value.transactionHash}</Text> : null}
       </>}
       {visible.value.state === 'awaiting_signature' ? <>
         <Text>Quote expires in {seconds}s</Text>
         {marker?.phase === 'reviewed' ? <><Pressable accessibilityRole="checkbox" accessibilityState={{ checked: consent === fingerprint(visible), disabled: busy || seconds === 0 }} disabled={busy || seconds === 0} style={{ paddingVertical: 14 }} onPress={() => setConsent(consent ? null : fingerprint(visible))}><Text>{consent ? '☑' : '☐'} I reviewed this exact {visible.kind === 'sell' ? 'sale and minimum net' : 'wallet action, debit and recipient'}.</Text></Pressable>
-          <ActionButton title={visible.kind === 'sell' ? 'Confirm cash-out' : isFuel ? 'Pay $4.99 / receive 20 Fuel' : 'Confirm withdrawal'} disabled={busy || seconds === 0 || consent !== fingerprint(visible) || !signerMatches || recoveryState !== 'current'} onPress={() => void sign()} />
+          <ActionButton title={visible.kind === 'sell' ? 'Confirm cash-out' : isWrap?'Convert to pUSD — no bet':isFuel ? 'Pay $4.99 / receive 20 Fuel' : 'Confirm withdrawal'} disabled={busy || seconds === 0 || consent !== fingerprint(visible) || !signerMatches || recoveryState !== 'current'} onPress={() => void sign()} />
         </> : <Text accessibilityRole="alert">A signing attempt already began. Read or revoke the original unused authorization; do not sign another copy.</Text>}
         <ActionButton title="Cancel review" secondary disabled={busy} onPress={() => void revoke()} />
       </> : !terminal(visible) ? <Text accessibilityRole="alert">Confirming your original request. Refresh for an update.</Text> : <ActionButton title="Acknowledge verified terminal result" secondary disabled={busy} onPress={() => void dismiss()} />}

@@ -2,7 +2,8 @@ import { useEffect, useSyncExternalStore } from 'react';
 import * as Crypto from 'expo-crypto';
 import { createDraft, reviseDraft, draftRevisionSchema, assertQuoteMatchesDraft, type DraftRevision, type BuyQuote } from '@gambo/core/bets';
 import { blankSlip, decodeSlip, editedSlipEditor, editorInput, restoredOwnedSlip, type Editor, type SavedSlip, type Selection } from './slip-model';
-import { acknowledgeOperation } from '@gambo/core/operations';
+import { acknowledgeOperation, terminalAcknowledgementSchema } from '@gambo/core/operations';
+import { acknowledgeBasket } from '@gambo/core/basket-signing';
 export type { Selection } from './slip-model';
 import { observeSlipChanges, readSlipBytes, writeSlipBytes } from '../storage/slip';
 import { apiV1Request } from '../api';
@@ -161,7 +162,9 @@ export async function restoreOwnedSlip(raw: unknown, selections: Selection[], gu
 export async function acknowledgeTerminal(raw: unknown, guard: () => boolean): Promise<void> {
   await flushSlip();
   if (!snapshot.pending || !snapshot.synced || !guard()) throw new Error('The owned operation context changed.');
-  const terminal = acknowledgeOperation(raw, snapshot.pending, snapshot.synced.ownerId);
+  const terminal = terminalAcknowledgementSchema.parse(raw&&typeof raw==='object'&&'mode' in raw&&raw.mode==='basket'
+    ? acknowledgeBasket(raw,snapshot.pending,snapshot.synced.ownerId)
+    : acknowledgeOperation(raw, snapshot.pending, snapshot.synced.ownerId));
   await commit({ pending: null, terminal });
 }
 export async function recordSubmission(quoteId: string, challengeId: string): Promise<void> {

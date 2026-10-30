@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AppState, ScrollView, Text } from 'react-native';
+import { AppState, Button, ScrollView, Text, View } from 'react-native';
 import { Link, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { moneyOperationSchema, moneyPlanSchema, UNCONFIGURED_MONEY_READINESS, type MoneyStatus } from '@gambo/core/funding';
@@ -10,10 +10,14 @@ import { FinancialActionPanel } from '../features/money/FinancialActionPanel';
 import { useSandbox } from '../sandbox/SandboxProvider';
 import { SandboxAccountScreen } from '../sandbox/SandboxAccountScreen';
 import { FundingPanel } from '../features/money/FundingPanel';
+import { POLYGON_NATIVE_USDC } from '@gambo/core/collateral-wrap';
+import { POLYGON_USDCE } from '@gambo/core/collateral-offramp';
+import { useFinancialReference } from '../state/financial';
 
 export default function MoneyScreen() { return useSandbox().enabled ? <SandboxAccountScreen /> : <LiveMoneyScreen />; }
 function LiveMoneyScreen() {
-  const wallet = useGamboWallet();
+  const wallet = useGamboWallet(), originalFinancial=useFinancialReference();
+  const [conversionSource,setConversionSource]=useState<string|null>(null);
   const adapter = useRef(wallet);
   useLayoutEffect(() => { adapter.current = wallet; });
   const sessionKey = `${wallet.authenticated}:${wallet.userId}:${wallet.address}`;
@@ -67,7 +71,12 @@ function LiveMoneyScreen() {
       <MoneyPanel status={wallet.authenticated && statusOwner === sessionKey ? status : null} loading={loading} error={error}
         onRefresh={wallet.authenticated ? refresh : undefined} />
       <FundingPanel />
-      <FinancialActionPanel />
+      <View style={{gap:10}}><Text>Funding is not a wager. Separately review conversion only after source funds arrive.</Text>
+        <Button title="Convert received native USDC to pUSD" disabled={!originalFinancial.ready||!!originalFinancial.marker} onPress={()=>setConversionSource(POLYGON_NATIVE_USDC)}/>
+        <Button title="Convert received USDC.e to pUSD" disabled={!originalFinancial.ready||!!originalFinancial.marker} onPress={()=>setConversionSource(POLYGON_USDCE)}/>
+        {conversionSource?<Button title="Return to withdrawal" disabled={!!originalFinancial.marker} onPress={()=>setConversionSource(null)}/>:null}
+      </View>
+      <FinancialActionPanel action={conversionSource?{kind:'wrap',sourceAsset:conversionSource}:undefined} />
     </ScrollView>
   </SafeAreaView>;
 }

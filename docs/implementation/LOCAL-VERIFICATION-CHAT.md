@@ -1,5 +1,7 @@
 # Local visual verification and group-chat integration
 
+**Historical dashboard/chat checkpoint.** [The current Solo financial loop](SOLO-FINANCIAL-LOOP.md) freezes peripheral expansion, adds conversions/Basket/history/basis and advances the verified local migration count to33. The standing local authorization/running-stack rules below still apply; these older CI receipts certify only their exact source.
+
 Current continuation after `146258a`. The founder gives standing authorization for **all current/future LOCAL `gambo_local` migrations**, preserving immutable migration bytes and existing data. **Always leave the owned stack at http://localhost:8081, including /debug, running at the end of a turn.** Hosted/customer SQL, signup, billing, real money, store submission and public deployment remain separate.
 
 ## Click it in the browser

@@ -10,6 +10,8 @@ export type BasketChildRequest = { leg: Leg; legKey: string; allInCapUnits: stri
 export type BasketChildQuote = {
   /** Canonical CLOB asset resolved server-side for this exact leg, not a Combo underlying ID. */
   assetId: string; quote: BuyQuote; execution: ExecutableQuote;
+  /** Exact SDK-generated original; Node factory captures this ONCE during quoting. */
+  prepared?: import('./sdk-signing').PreparedOrder;
 };
 export type BasketReceipt = { authorizationHash: string; terms: BasketAuthorizationTerms };
 export type BasketQuoteDependencies = {
@@ -106,7 +108,10 @@ export async function createBasketQuote(context: QuoteCreationContext, deps: Bas
     version: 'gambo-basket-v1', mode: 'basket', settlement: 'independent', partialExecution: true, automaticUnwind: false,
     ownerEoa: context.wallet.ownerEoa, depositWallet: context.wallet.depositWallet, quote,
     children: executions.map((execution, index) => ({ legKey: allocations[index]!.legKey,
-      allInCapUnits: allocations[index]!.allInCapUnits, execution })),
+      allInCapUnits: allocations[index]!.allInCapUnits, execution,
+      ...(children[index]!.prepared ? { prepared: children[index]!.prepared } : {}) })),
+    weightsBps: [...context.draft.input.mode === 'basket' ? context.draft.input.weightsBps : []],
+    budgetUnits: context.draft.input.budgetUnits,
   };
   await deps.persist({ terms, authorizationHash: basketAuthorizationHash(terms) });
   requireLiveExpiry(expiresAt, deps.now());
