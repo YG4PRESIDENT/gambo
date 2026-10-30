@@ -14,7 +14,8 @@ export type ExecutableQuote = {
   id: string; ownerId: string; walletId: string; draftRevisionId: string; mode: 'single' | 'combo'; labels: string[];
   budgetUnits: string; principalUnits: string; platformFeeUnits: string; builderFeeUnits: string; totalDebitUnits: string;
   expiresAt: string; plan: VenuePlan;
-  singleEvidence?: { expectedTakerAmount: string };
+  singleEvidence?: { expectedTakerAmount: string; platformRate?: string; platformExponent?: number; builderTakerBps?: string; feeRounding?: string };
+  comboEvidence?: { builderTakerBps: string; feePolicyRef: string };
   reviewQuoteId?: string | null;
 };
 export type ChallengeRecord = { challenge: SigningChallenge; ownerId: string; walletId: string; prepared: PreparedOrder;
@@ -34,6 +35,7 @@ export type BridgeDependencies = {
   session(wallet: WalletAccount): Promise<SDKSession>;
   submit(session: SDKSession, record: ChallengeRecord, signature: string): Promise<{ providerRef: string; providerStatus: string }>;
   builderCode: string;
+  beforeClaim?(session: SDKSession, record: ChallengeRecord, quote: ExecutableQuote): Promise<void>;
   now?: () => number;
 };
 
@@ -151,13 +153,15 @@ export function createTradeBridge(deps: BridgeDependencies) {
     if (!(await verifyOwnerSignature(record.challenge.typedData, input.signature, wallet.ownerEoa))) throw new TradeError(403, 'INVALID_SIGNATURE', 'The signature does not belong to this wallet owner and reviewed order.');
     const references = executionReferences(record);
     const session = await deps.session(wallet); // setup/authorization errors happen before claiming submission
+    await deps.beforeClaim?.(session, record, quote); // fresh fees/funds; no authority or submission
     if (!(await deps.store.claim(input.challengeId, actor.id))) {
       const current = await deps.store.get(input.challengeId, actor.id);
       if (current && current.ownerId === actor.id && current.challenge.id === input.challengeId && current.state !== 'awaiting_signature') {
         assertRecordIntegrity(current);
         return { ...(current.result ?? {}), challengeId: input.challengeId, state: current.state };
       }
-      throw new TradeError(409, 'QUOTE_EXPIRED', 'The submission window closed. Review a fresh quote.');
+      if (Date.parse(record.challenge.expiresAt) <= now()) throw new TradeError(409, 'QUOTE_EXPIRED', 'The submission window closed. Review a fresh quote.');
+      throw new TradeError(409, 'DRAFT_SUBMISSION_CONFLICT', 'This slip changed or already has another submission. Check its saved revision and original operation; do not buy another copy.');
     }
     let state: 'submitted' | 'unknown' | 'failed';
     let result: Record<string, unknown>;

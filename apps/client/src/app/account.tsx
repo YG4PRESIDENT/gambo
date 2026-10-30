@@ -7,9 +7,15 @@ import { Link } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useGamboWallet } from '../wallet/useGamboWallet';
 import { useAccountBootstrap } from '../features/account/useAccountBootstrap';
+import { OperationRecoveryPanel } from '../features/account/OperationRecoveryPanel';
+import { WalletStatus } from '../features/account/WalletStatus';
+import { WalletProvisioningPanel } from '../features/account/WalletProvisioningPanel';
 import { clearQuote, flushSlip, getSlip, synchronizeSlip, useSlip } from '../state/slip';
+import { useSandbox } from '../sandbox/SandboxProvider';
+import { SandboxAccountScreen } from '../sandbox/SandboxAccountScreen';
 
-export default function AccountScreen() {
+export default function AccountScreen() { return useSandbox().enabled ? <SandboxAccountScreen /> : <LiveAccountScreen />; }
+function LiveAccountScreen() {
   const wallet = useGamboWallet();
   const account = useAccountBootstrap(wallet);
   const slip = useSlip();
@@ -21,11 +27,10 @@ export default function AccountScreen() {
   const [walletAttempt, setWalletAttempt] = useState(0);
   const [linkChallenge, setLinkChallenge] = useState<{ key: string; value: WalletLinkChallenge } | null>(null);
   const [linkReviewed, setLinkReviewed] = useState(false);
-  const [operationStatus, setOperationStatus] = useState<{ key: string; value: unknown } | null>(null);
   const linking = useRef(false);
   // Revoke ownership-review consent immediately when the account scope changes.
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setLinkChallenge(null); setLinkReviewed(false); setMessage(''); setOperationStatus(null); }, [account.key]);
+  useEffect(() => { setLinkChallenge(null); setLinkReviewed(false); setMessage(''); }, [account.key]);
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
@@ -80,18 +85,6 @@ export default function AccountScreen() {
     } catch (error) { if (account.current.current === key) setMessage(error instanceof Error ? error.message : 'Ownership linking unavailable.'); }
     finally { linking.current = false; setBusy(false); setLinkReviewed(false); }
   }
-  async function refreshOperation() {
-    if (!slip.pending || busy) return;
-    setBusy(true);
-    const key = account.key;
-    try {
-      const token = await wallet.getAccessToken();
-      if (!token) throw new Error('Sign in with the operation owner to read status.');
-      const result = await apiV1Request<{ operation: unknown }>(`/api/v1/operations/${slip.pending.challengeId}`, { token });
-      if (account.current.current === key) setOperationStatus({ key, value: result.operation });
-    } catch (error) { if (account.current.current === key) setMessage(error instanceof Error ? error.message : 'Operation status unavailable. No retry purchase was authorized.'); }
-    finally { setBusy(false); }
-  }
   async function syncSavedSlip() {
     if (active.current || !latest || account.state !== 'ready') return;
     active.current = true; setBusy(true);
@@ -131,6 +124,7 @@ export default function AccountScreen() {
   return <SafeAreaView style={{ flex: 1 }}><ScrollView contentContainerStyle={{ padding: 24, gap: 16 }}>
     <Link href="/" dismissTo>Back to your saved slip</Link>
     <Text style={{ fontSize: 24, fontWeight: '700' }}>Your account. Your wallet.</Text>
+    <Link href="/slips">Saved slips / start another slip</Link>
     {!wallet.configured ? <Text>Sign-in requires a configured Privy application and native/web clients. No provider account or approvals are assumed.</Text> : null}
     {wallet.authenticated ? <><Text selectable>{wallet.address ?? 'Your user-owned wallet is initializing.'}</Text><Text>{account.state === 'loading' ? 'Verifying your account with the backend…' : account.message}</Text><Button title="Retry account verification" disabled={account.state === 'loading' || busy} onPress={account.retry} /><Button title="Sign out" disabled={busy} onPress={() => void logout()} /></> : <Button title="Sign in" disabled={!wallet.configured || busy || !slip.ready} onPress={() => void login()} />}
     <Text>{slip.ready ? slip.saving ? 'Saving your slip on this device…' : slip.error ? `Local save error: ${slip.error}` : `Local slip retained${latest ? ` · immutable revision ${latest.revision}` : ''}.` : 'Slip restoration is required before sign-in.'}</Text>
@@ -138,17 +132,17 @@ export default function AccountScreen() {
     {wallet.authenticated && account.state === 'ready' ? <>
       <Text style={{ fontSize: 19, fontWeight: '600' }}>Personal wallet setup</Text>
       <Button title="Refresh owned wallet readiness" disabled={busy} onPress={() => setWalletAttempt((value) => value + 1)} />
-      {walletStatus?.key === account.key ? <Text selectable>{JSON.stringify(walletStatus.value, null, 2)}</Text> : <Text>Wallet readiness is not verified.</Text>}
+      {walletStatus?.key === account.key ? <WalletStatus value={walletStatus.value} /> : <Text>Wallet readiness is not verified.</Text>}
       <Button title="Connect my existing signer" disabled={busy || !wallet.ensurePersonalWallet} onPress={() => void walletAction(wallet.ensurePersonalWallet?.bind(wallet))} />
       <Button title="Recover my existing signer" disabled={busy || !wallet.recoverPersonalWallet} onPress={() => void walletAction(wallet.recoverPersonalWallet?.bind(wallet))} />
       <Text>Creation is a separate explicit action. Connection or recovery errors never automatically replace a wallet.</Text>
       <Button title="Create a personal embedded wallet (only if none exists)" disabled={busy || !wallet.createPersonalWallet} onPress={() => void walletAction(wallet.createPersonalWallet?.bind(wallet))} />
       <Button title="Review personal EOA ownership link" disabled={busy || !wallet.address || !wallet.signWalletLink} onPress={() => void prepareLink()} />
-      {linkChallenge?.key === account.key ? <><Text selectable>{JSON.stringify(linkChallenge.value.review, null, 2)}</Text><Text>This proves the displayed EOA belongs to your account. It authorizes no purchase, funding, approval, transfer or redemption.</Text><Button title={linkReviewed ? '✓ Ownership-only terms reviewed' : 'I reviewed these exact ownership-only terms'} disabled={busy} onPress={() => setLinkReviewed((value) => !value)} /><Button title="Sign and submit this ownership proof" disabled={busy || !linkReviewed} onPress={() => void signLink()} /></> : null}
-      <Button title="Deposit Wallet deployment / approvals — provider route required" disabled onPress={() => undefined} />
+      {linkChallenge?.key === account.key ? <><Text>{linkChallenge.value.review.statement}</Text><Text selectable>Signing wallet: {linkChallenge.value.review.ownerEoa}{'\n'}Application: {linkChallenge.value.review.audience}{'\n'}Expires: {linkChallenge.value.review.expiresAt}</Text><Text>This proves the displayed EOA belongs to your account. It authorizes no purchase, funding, approval, transfer or redemption.</Text><Button title={linkReviewed ? '✓ Ownership-only terms reviewed' : 'I reviewed these exact ownership-only terms'} disabled={busy} onPress={() => setLinkReviewed((value) => !value)} /><Button title="Sign and submit this ownership proof" disabled={busy || !linkReviewed} onPress={() => void signLink()} /></> : null}
+      <WalletProvisioningPanel wallet={wallet} />
     </> : null}
     <Text>Changing accounts does not transfer a previously owned draft. Owner conflicts keep the local revision intact and require resolving with the original account.</Text>
-    {slip.pending ? <><Text accessibilityRole="alert">A trade submission may already exist. Do not buy another copy. Reconciliation is required before this slip can request another quote.</Text><Text selectable>Challenge {slip.pending.challengeId} · Quote {slip.pending.quoteId}</Text><Button title="Read owned submission status (never resubmit)" disabled={busy || account.state !== 'ready'} onPress={() => void refreshOperation()} />{operationStatus?.key === account.key ? <Text selectable>{JSON.stringify(operationStatus.value, null, 2)}</Text> : null}<Link href="/bets">My Bets / actual execution history</Link></> : null}
+    {slip.pending || slip.terminal ? <OperationRecoveryPanel wallet={wallet} account={account} disabled={busy} /> : null}
     <Text style={{ fontSize: 19, fontWeight: '600' }}>Money</Text>
     <Text>Spendable balance: not verified. No balance is inferred from login or a funding modal.</Text>
     <Button title="Add money — verified provider route required" disabled onPress={() => undefined} />

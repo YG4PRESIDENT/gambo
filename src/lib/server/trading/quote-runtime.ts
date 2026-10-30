@@ -8,6 +8,7 @@ import { quoteCreationRequestSchema, validateExecutableQuoteReview } from '@gamb
 import type { CatalogEvent } from '@gambo/core/markets';
 import { ApiError } from '../api-v1';
 import { loadOwnedDraftRevision } from '../drafts/store';
+import { assertPurchaseAvailable } from '../operations/intent';
 import { TradeError, type Actor, type ExecutableQuote, type WalletAccount } from './bridge';
 import { createSingleQuote, type SingleQuoteDependencies, type VerifiedSingleFees } from './quotes';
 import { prepareSDKOrder, type SDKSession } from './sdk-signing';
@@ -52,9 +53,9 @@ export function createSDKSingleQuoteDependencies(session: SDKSession, ports: {
     prepare: (plan) => prepareSDKOrder(session, plan),
     async snapshot(input) {
       const [book, market, builder] = await Promise.all([
-        fetchOrderBook(session.client, { assetId: input.assetId }),
-        fetchMarketInfo(session.client, { conditionId: input.conditionId }),
-        fetchBuilderFeeRates(session.client, { builderCode: input.builderCode }),
+        fetchOrderBook(session.client, { assetId: input.assetId }, { retries: 0, timeout: 8000 }),
+        fetchMarketInfo(session.client, { conditionId: input.conditionId }, { retries: 0, timeout: 8000 }),
+        fetchBuilderFeeRates(session.client, { builderCode: input.builderCode }, { retries: 0, timeout: 8000 }),
       ]);
       if (!market.tokens.some((token) => token.assetId === input.assetId) || market.tickSize !== book.tickSize
         || market.negRisk !== book.negRisk) {
@@ -97,6 +98,7 @@ export async function createRuntimeQuote(request: Request, auth: { actor: Actor;
   const draft = await loadOwnedDraftRevision(db, actor, input.draftId, input.draftRevisionId);
   if (!ports) return unavailable('QUOTE_PROVIDER_NOT_READY', 'Executable quoting requires approved venue access, an open-position policy, verified fee caps and fresh depth validity evidence.');
   await ports.authorizeOpen(request, actor);
+  await assertPurchaseAvailable(db, actor.id, { draftId: draft.draftId });
   const wallets = await db.from('gambo_wallets').select('id,owner_id,owner_eoa,deposit_address,venue_credentials_ciphertext')
     .eq('owner_id', actor.id).eq('chain_id', 137).eq('signature_type', 3).eq('provisioning_status', 'ready').limit(2);
   if (wallets.error) return unavailable('WALLET_STORAGE_UNAVAILABLE', 'Personal wallet storage is unavailable.');

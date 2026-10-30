@@ -58,7 +58,7 @@ export function apiOptions(request: Request, methods: readonly string[]): Respon
     return new Response(null, { status: 204, headers: {
       'Cache-Control': 'no-store', Vary: 'Origin',
       'Access-Control-Allow-Methods': [...methods, 'OPTIONS'].join(', '),
-      'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type, privy-id-token',
       ...(origin ? { 'Access-Control-Allow-Origin': origin } : {}),
     } });
   } catch (error) { return apiFailure(error); }

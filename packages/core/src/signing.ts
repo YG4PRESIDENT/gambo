@@ -80,7 +80,7 @@ export async function requestReviewedSignature(challenge: SigningChallenge, revi
 
 export const fundingPlanSchema = z.object({
   id: z.uuid(), ownerEoa: addressSchema, depositWallet: addressSchema, fundingAddress: addressSchema,
-  chainId: z.literal(137), sourceAsset: z.literal('USDC'), destinationAsset: z.literal('pUSD'),
+  chainId: z.literal(137), sourceAsset: z.literal('USDC'), destinationAsset: z.enum(['pUSD','USDC']),
   amount: z.string().regex(/^(0|[1-9]\d*)(\.\d{1,6})?$/), expiresAt: z.iso.datetime(),
 }).strict();
 export type FundingPlan = z.infer<typeof fundingPlanSchema>;

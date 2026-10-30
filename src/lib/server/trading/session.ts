@@ -8,7 +8,8 @@ export async function verifyPrivySession(token: string, appId: string, publicKey
   const { payload } = await jwtVerify(token, key, {
     issuer: 'privy.io', audience: appId, algorithms: ['ES256'], typ: 'JWT', requiredClaims: ['sub', 'sid', 'iat', 'exp'],
   });
-  z.number().int().parse(payload.iat);
-  z.string().min(1).parse(payload.sid);
-  return z.string().regex(/^did:privy:[^\s]+$/).parse(payload.sub);
+  const issued = z.number().int().nonnegative().parse(payload.iat), expires = z.number().int().nonnegative().parse(payload.exp);
+  if (issued > Math.floor(Date.now() / 1000) + 30 || expires <= issued) throw new Error('Invalid session chronology');
+  z.string().min(1).max(512).parse(payload.sid);
+  return z.string().regex(/^did:privy:[^\s]+$/).max(512).parse(payload.sub);
 }

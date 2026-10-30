@@ -4,15 +4,18 @@ node_modules/
 apps/client/dist/
 apps/client/ios/
 apps/client/android/
+apps/client/.link-evidence.json
 .next/
 out/
 coverage/
 playwright-report/
 test-results/
 test-results-client/
+test-results-sandbox/
 *.tsbuildinfo
 .env*
 !.env.example
+!.env.production.example
 .DS_Store
 *.log
 # Signing, account credentials and local operational state never enter Git.

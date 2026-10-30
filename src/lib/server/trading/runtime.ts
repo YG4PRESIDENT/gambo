@@ -1,13 +1,18 @@
 import 'server-only';
 import { decryptL2Credentials } from '../accounts/credentials';
 import { assertActionPolicy, type PolicyEvidence } from '../security/boundaries';
+import { ApiError } from '../api-v1';
+import { assertPurchaseAvailable } from '../operations/intent';
 import { verifyPrivySession } from './session';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { buildHmacSignature } from '@polymarket/client';
 import { z } from '@gambo/core/validation';
 import { signingChallengeSchema, orderTypedDataSchema } from '@gambo/core/signing';
 import { createTradeBridge, TradeError, type Actor, type ChallengeRecord, type ExecutableQuote, type TradeStore, type WalletAccount } from './bridge';
-import { createSDKSession, comboAcceptancePayload, comboSubmissionResult, submitSDKClob } from './sdk-signing';
+import { createSDKSession, comboAcceptancePayload, comboSubmissionResult, submitSDKClob, submitOriginalComboEnvelope } from './sdk-signing';
+import { fetchOrderBook } from '@polymarket/client/actions';
+import { walletSetupRequirements } from '../accounts/wallet';
+import { createFinancialPolicy } from '../security/financial-policy';
+import { readBuilderBps, readExplicitFees } from './node-quotes';
 
 const credentialsSchema = z.object({ key: z.string().min(1), secret: z.string().min(1), passphrase: z.string().min(1) }).strict();
 function required(name: string): string {
@@ -15,7 +20,7 @@ function required(name: string): string {
   if (!value) throw new TradeError(503, 'SERVER_SETUP_REQUIRED', 'Trading services have not been configured.');
   return value;
 }
-function database(): SupabaseClient {
+export function nodeFinancialDatabase(): SupabaseClient {
   return createClient(required('SUPABASE_URL'), required('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false, autoRefreshToken: false } });
 }
 async function authenticate(request: Request, db: SupabaseClient): Promise<Actor> {
@@ -60,7 +65,11 @@ function storeFor(db: SupabaseClient): TradeStore {
     async loadQuote(id, ownerId) {
       const { data, error } = await db.from('gambo_execution_quotes').select('payload,owner_id,wallet_id,review_quote_id').eq('id', id).eq('owner_id', ownerId).maybeSingle();
       if (error) throw new TradeError(503, 'QUOTE_STORAGE_UNAVAILABLE', 'Executable quote storage is unavailable.');
-      return data ? { ...(data.payload as ExecutableQuote), id, ownerId: data.owner_id, walletId: data.wallet_id, reviewQuoteId: data.review_quote_id } : null;
+      if (!data) return null;
+      if (!data.review_quote_id) throw new TradeError(409, 'QUOTE_REVIEW_REQUIRED', 'A fresh owned immutable review is required; legacy unbound quotes cannot start a purchase.');
+      try { await assertPurchaseAvailable(db, ownerId, { quoteId: id }); }
+      catch (error) { if (error instanceof ApiError) throw new TradeError(error.status, error.code, error.message); throw error; }
+      return { ...(data.payload as ExecutableQuote), id, ownerId: data.owner_id, walletId: data.wallet_id, reviewQuoteId: data.review_quote_id };
     },
     async loadWallet(id, ownerId) {
       const { data, error } = await db.from('gambo_wallets').select('id,owner_id,owner_eoa,deposit_address,venue_credentials_ciphertext,provisioning_status').eq('id', id).eq('owner_id', ownerId).eq('provisioning_status', 'ready').maybeSingle();
@@ -94,30 +103,39 @@ function storeFor(db: SupabaseClient): TradeStore {
   };
 }
 export function runtimeBridge(policy?: TradingPolicyAdapter) {
-  const db = database();
+  const db = nodeFinancialDatabase();
+  const verifiedPolicy = policy ?? createFinancialPolicy(db);
   const builderCredentials = () => credentialsSchema.parse({ key: required('POLY_BUILDER_API_KEY'), secret: required('POLY_BUILDER_SECRET'), passphrase: required('POLY_BUILDER_PASSPHRASE') });
   return createTradeBridge({
-    authenticate: (request) => authenticate(request, db), eligibility: (request, actor) => eligibility(request, actor, policy), store: storeFor(db), builderCode: process.env.POLY_BUILDER_CODE ?? '',
+    authenticate: (request) => authenticate(request, db), eligibility: (request, actor) => eligibility(request, actor, verifiedPolicy), store: storeFor(db), builderCode: process.env.POLY_BUILDER_CODE ?? '',
     session: (wallet: WalletAccount) => createSDKSession(wallet.ownerEoa, wallet.depositWallet, wallet.credentials, builderCredentials()),
+    async beforeClaim(session, record, quote) {
+      const order=record.challenge.review.order;
+      const bps=await readBuilderBps(session.client,order.builder);
+      if(quote.plan.route==='clob') {
+        const proof=quote.singleEvidence;
+        const book=await fetchOrderBook(session.client,{assetId:order.tokenId},{retries:0,timeout:8000});
+        const explicit=await readExplicitFees(session.client,book.conditionId,order.builder);
+        if(!proof || proof.builderTakerBps!==bps.toString() || proof.platformRate!==String(explicit.market.fd.r)
+          || proof.platformExponent!==explicit.market.fd.e || proof.feeRounding!=='aggregate-ceil-collateral') {
+          throw new TradeError(409,'FEE_TERMS_CHANGED','Venue or builder fees changed. Review a fresh quote before signing again.');
+        }
+      } else if(!quote.comboEvidence || quote.comboEvidence.builderTakerBps!==bps.toString()) {
+        throw new TradeError(409,'FEE_TERMS_CHANGED','Verified original Combo builder fee evidence is required.');
+      }
+      const orders=await session.client.listOpenOrders({}, {retries:0,timeout:8000}).firstPage();
+      if(orders.items.length || orders.hasMore || orders.limitReached)throw new TradeError(409,'OPEN_ORDERS_REQUIRE_RECONCILIATION','Reconcile existing open orders before this purchase; none was canceled.');
+      const rpc=(session.client as unknown as {rpc:{ethCall(call:{to:string;data:`0x${string}`},options:{timeout:number}):Promise<string>}}).rpc;
+      const balance=await rpc.ethCall({to:walletSetupRequirements().contracts.collateralToken,
+        data:`0x70a08231${record.challenge.review.depositWallet.slice(2).toLowerCase().padStart(64,'0')}`},{timeout:8000});
+      if(!/^0x[0-9a-fA-F]{64}$/.test(balance) || BigInt(balance)<BigInt(record.challenge.review.totalDebitUnits))throw new TradeError(409,'SPENDABLE_COLLATERAL_REQUIRED','Fresh on-chain collateral is insufficient or unavailable. No purchase was submitted.');
+    },
     async submit(session, record, signature) {
       if (record.prepared.route === 'clob') return submitSDKClob(session, record.prepared, signature);
       // Documented direct acceptance preserves the original SDK-created nonce/order
       // across serverless requests. Calling acceptComboQuote again would create a new salt.
-      const builder = builderCredentials();
-      const gateway = new URL(required('POLY_COMBO_GATEWAY_URL'));
-      if (gateway.protocol !== 'https:' || !gateway.hostname.endsWith('.polymarket.com') || gateway.username || gateway.password) throw new Error('Unapproved gateway origin');
-      const { path, body: rawBody } = comboAcceptancePayload(record.prepared, signature);
-      const timestamp = Math.floor(Date.now() / 1000);
-      const account = session.client.credentials;
-      const response = await fetch(new URL(path, gateway), { method: 'POST', signal: AbortSignal.timeout(15_000), headers: {
-        'Content-Type': 'application/json', POLY_ADDRESS: session.client.account.signer,
-        POLY_API_KEY: account.key, POLY_PASSPHRASE: account.passphrase, POLY_TIMESTAMP: String(timestamp),
-        POLY_SIGNATURE: await buildHmacSignature(account.secret, timestamp, 'POST', path, rawBody),
-        POLY_BUILDER_API_KEY: builder.key, POLY_BUILDER_PASSPHRASE: builder.passphrase, POLY_BUILDER_TIMESTAMP: String(timestamp),
-        POLY_BUILDER_SIGNATURE: await buildHmacSignature(builder.secret, timestamp, 'POST', path, rawBody),
-      }, body: rawBody });
-      if (!response.ok) throw new Error('RFQ acceptance response requires reconciliation');
-      return comboSubmissionResult(await response.json(), record.prepared.rfqId!);
+      const { path, body } = comboAcceptancePayload(record.prepared, signature);
+      return comboSubmissionResult(await submitOriginalComboEnvelope(session, path, body), record.prepared.rfqId!);
     },
   });
 }

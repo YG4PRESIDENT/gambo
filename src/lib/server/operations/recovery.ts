@@ -19,6 +19,7 @@ export interface RecoveryStore {
 export interface ExecutionRecoveryPort {
   lookup(input: {
     ownerId: string; walletId: string; references: ReturnType<typeof executionReferences>;
+    review: ChallengeRecord['challenge']['review']; previousFills: z.infer<typeof executionFillSchema>[];
     reviewedOrder: ChallengeRecord['challenge']['review']['order'];
   }, signal: AbortSignal): Promise<ExecutionObservation>;
 }
@@ -98,6 +99,7 @@ async function boundedLookup(port: ExecutionRecoveryPort, record: ChallengeRecor
     const abort = () => reject(new Error('Status lookup timed out; outcome remains unconfirmed'));
     signal.addEventListener('abort', abort, { once: true });
     port.lookup({ ownerId: record.ownerId, walletId: record.walletId, references: executionReferences(record),
+      review: record.challenge.review, previousFills: z.array(executionFillSchema).parse(record.result?.fills ?? []),
       reviewedOrder: record.challenge.review.order }, signal).then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
   });
 }

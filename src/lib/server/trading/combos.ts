@@ -28,6 +28,7 @@ export type ComboQuoteDependencies = {
   /** Authoritative fee attribution is required: do not guess the split from totalRequired. */
   fees(context: QuoteCreationContext, rfq: ValidatedRfq): Promise<{
     rfqId: string; platformFeeUnits: string; builderFeeUnits: string;
+    proof?: { builderTakerBps: string; feePolicyRef: string };
   } | null>;
   /** Insert immutable, service-only data before exposing the public quote. Never overwrite by RFQ ID. */
   persist(receipt: ComboReceipt): Promise<void>;
@@ -83,6 +84,7 @@ export async function createComboQuote(context: QuoteCreationContext, deps: Comb
     id: quote.id, ownerId: quote.ownerId, walletId: quote.walletId, draftRevisionId: quote.draftRevisionId,
     mode: 'combo', labels: legs.map((leg) => leg.label), budgetUnits: context.draft.input.budgetUnits,
     ...quote.cost, expiresAt: quote.expiresAt, plan: { route: 'combo', quote: rfq.quote },
+    ...(fees.proof ? { comboEvidence: fees.proof } : {}),
   };
   await deps.persist({ quoteId: quote.id, ownerId: quote.ownerId, walletId: quote.walletId,
     draftRevisionId: quote.draftRevisionId, builderCode: quote.builderCode, request: JSON.parse(originalRequest) as ComboWireRequest,

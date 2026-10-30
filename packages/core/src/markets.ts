@@ -52,6 +52,7 @@ export const catalogEventSchema = z.object({
   sport: z.string().min(1),
   startsAt: z.iso.datetime({ offset: true }).nullable(),
   live: z.boolean().nullable(),
+  fixture: z.object({ away: z.string().min(1), home: z.string().min(1), source: z.literal('gamma-ordering') }).strict().optional(),
   volume: z.number().finite().nonnegative(),
   markets: z.array(catalogMarketSchema),
 }).strict();

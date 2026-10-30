@@ -1,0 +1,134 @@
+GAMBO / FULL PRODUCT FLOWS
+==========================
+N = observed in current iOS simulator UI
+L = implemented / locally checked; not live-provider acceptance
+B = blocked by external acceptance AND remaining integration engineering
+D = deferred; not implemented as a working financial journey
+
+1. TAKE TO SAVED SLIP (usable now, no money)
+
+   [N Write take] ---> [L Interpret / ask clarification]
+          |                       |
+          +--> [N Browse actual NFL catalog; L CFB / NBA filters]
+                                  |
+                    [N Choose exact market + outcome]
+                                  |
+                    [N Explicit Single / Combo / Basket]
+                                  |
+                    [N Personal all-in cap + save]
+                                  |
+                    [N Restart -> same saved revision]
+
+   Native capture exercised Single. Combo/Basket semantics are locally checked.
+   Interpretation is constrained/manual today, NOT a connected LLM.
+   No substitution, quote, signature or purchase happens during restoration.
+
+2. IDENTITY / PERSONAL WALLET (hosted acceptance pending)
+
+   [N Saved slip] -> [B Privy sign-in / recovery]
+                           |
+                     [B Verified backend identity]
+                           |
+                     [L Bind immutable draft to owner]
+                           |
+                     [L Explicit ownership-only wallet proof]
+                           |
+                     [B Deployment / bounded approvals / L2 setup]
+
+   Recovery errors never silently create a replacement wallet.
+   Ownership proof is not spending, transfer or trading authority.
+
+3. REVIEW TO OWNED BET (not connected to live money)
+
+   [Saved owned revision] -> [B Fresh eligibility + provider readiness]
+                                      |
+                            [B Executable depth / RFQ + fees]
+                                      |
+                            [L Exact immutable quote review]
+                                      |
+                            [L User taps Lock In explicitly]
+                                      |
+                            [L Sign only reviewed terms]
+                                      |
+                            [L Atomic draft-wide purchase claim]
+                                      |
+                            [B Venue submission + observed fill]
+                                      |
+                            [B Owned position in My Bets]
+
+   Single: one contract. Combo: 2-10 compatible all-must-hit legs.
+   Basket: 2-10 independently settling allocations; fresh consent required.
+   Quotes, AI, funding callbacks and links cannot authorize Lock In.
+
+4. UNCERTAINTY / REPEAT USE (local contracts checked)
+
+   [Submission response lost] -> [Keep ORIGINAL operation identity]
+                                             |
+                                  [Read-only reconciliation]
+                                     /        |         \
+                               unknown     filled     failed/canceled
+                                  |           |            |
+                            KEEP READING   My Bets         |
+                            NO RESET          |            |
+                            NO REBUY          +---+--------+
+                                                  |
+                                      fresh terminal-status read
+                                                  |
+                                       explicit acknowledgement
+                                                  |
+                                       explicit new BLANK slip
+
+   A pending/unknown operation blocks blanking and replacement.
+   Awaiting-signature authorization may be explicitly revoked ONLY if unclaimed.
+   Revocation is not venue cancellation. Acknowledgement is not retry permission.
+   The original placed draft cannot be bought again using another quote/revision.
+
+5. MONEY IN / MONEY OUT (all real routes still disabled)
+
+   [B Accepted operator / customer eligibility / supported money-out route]
+                                      |
+                            [B Verified personal destination]
+                                      |
+                       [B Explicit reviewed funding plan]
+                                      |
+                  [B Independently confirmed spendable pUSD]
+                                      |
+                       [Request NEW quote; never auto-buy]
+
+   [Owned position] --+--> [B Reviewed SELL + confirmed fill] --+
+                      |                                       |
+                      +--> [B Venue settlement + redemption] --+
+                                                              |
+                                               [Verified available collateral]
+                                                              |
+                                           [B Explicit transfer / payout plan]
+                                                              |
+                                               [B Confirmed personal receipt]
+
+   Cash-out sale != settlement != redemption != crypto transfer != bank payout.
+   Money-out must be proven before enabling deposits. Never pooled funds.
+
+6. SHARING / iMESSAGE (context only)
+
+   [Own saved slip] -> [L Explicit public-disclosure review]
+                                  |
+                        [B Hosted snapshot + verified HTTPS URL]
+                                  |
+                        [Native Share -> Messages / other app]
+                                  |
+                        [Recipient previews non-financial context]
+                                  |
+                        [L Re-resolve IDENTICAL current terms]
+                                  |
+                        [Recipient's OWN draft, budget and approval]
+
+   Snapshot omits original free text, stake, owner/wallet and signatures.
+   A shared link never signs, funds or purchases. Native OS association is pending.
+
+7. SQUADS (D: after Solo money journey works)
+
+   [Shared VERSIONED draft] -> [Alice's own review / funds / position]
+                          +-> [Bob's own review / funds / position]
+                          +-> [Each independently exits / settles / withdraws]
+
+   No group wallet. No pooled stake. No admin spending another person's money.

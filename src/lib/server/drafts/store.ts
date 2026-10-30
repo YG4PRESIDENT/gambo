@@ -4,6 +4,7 @@ import { draftRevisionSchema, type DraftRevision } from '@gambo/core/bets';
 import { z } from '@gambo/core/validation';
 import { ApiError } from '../api-v1';
 import type { Actor } from '../trading/bridge';
+import { journalRecord, operationView } from '../operations/journal';
 
 const uuid = z.uuid().transform((value) => value.toLowerCase());
 const rowSchema = z.object({
@@ -66,6 +67,26 @@ export async function loadOwnedDraftRevision(
   const draft = ownedRevision(data, actor);
   if (draft.draftId !== id || (revisionId !== undefined && draft.id !== revisionId.toLowerCase())) throw storageUnavailable();
   return draft;
+}
+
+/** Bounded full immutable chain for explicit cross-device restore; never quote/sign/submit. */
+export async function loadOwnedDraftHistory(db: SupabaseClient, actor: Actor, draftId: string) {
+  const id = uuid.parse(draftId);
+  const { data, error } = await db.from('gambo_draft_revisions').select(columns)
+    .eq('owner_id', actor.id).eq('draft_id', id).order('revision', { ascending: true }).limit(129);
+  if (error) throw storageUnavailable();
+  if (!data?.length) throw new ApiError(404, 'DRAFT_NOT_FOUND', 'Draft not found.');
+  if (data.length > 128) throw new ApiError(409, 'DRAFT_HISTORY_LIMIT', 'This long revision history requires archival support before device restoration. The current slip was retained.');
+  const revisions = data.map((row: unknown) => ownedRevision(row, actor));
+  if (revisions.some((revision, index) => revision.draftId !== id || revision.revision !== index + 1)
+    || Buffer.byteLength(JSON.stringify(revisions), 'utf8') > 170000) throw new ApiError(409, 'DRAFT_HISTORY_UNAVAILABLE', 'The complete exact history cannot safely be restored on this device. Nothing was replaced.');
+  const active = await db.from('gambo_signing_challenges').select('*').eq('owner_id', actor.id)
+    .in('payload->challenge->review->>draftRevisionId', revisions.map((revision) => revision.id))
+    .in('state', ['submitting', 'submitted', 'unknown', 'partially_filled']).order('created_at', { ascending: false }).limit(1);
+  if (active.error) throw storageUnavailable();
+  const blockingOperation = active.data?.[0] ? operationView(journalRecord(active.data[0])) : null;
+  if (blockingOperation && (blockingOperation.ownerId !== actor.id || !revisions.some((revision) => revision.id === blockingOperation.draftRevisionId))) throw storageUnavailable();
+  return { revisions, blockingOperation };
 }
 
 /** Latest revisions of the 100 most recently edited owned drafts; no private history fan-out. */

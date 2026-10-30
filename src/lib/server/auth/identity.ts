@@ -5,6 +5,7 @@ import { z } from '@gambo/core/validation';
 import { ApiError } from '../api-v1';
 import type { Actor } from '../trading/bridge';
 import { verifyPrivySession } from '../trading/session';
+import { privySessionToken } from './token';
 
 const didSchema = z.string().regex(/^did:privy:[^\s]+$/).max(512);
 const userSchema = z.object({ id: z.uuid(), privy_did: didSchema });
@@ -42,8 +43,7 @@ export async function actorForVerifiedDid(db: SupabaseClient, verifiedDid: strin
 }
 
 export async function identityContext(request: Request, bootstrap = false): Promise<{ actor: Actor; db: SupabaseClient }> {
-  const token = /^Bearer ([^\s]+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
-  if (!token || token.length > 16_384) throw new ApiError(401, 'SIGN_IN_REQUIRED', 'Sign in to your own account.');
+  const token = privySessionToken(request.headers);
   const appId = required('PRIVY_APP_ID');
   const publicKey = required('PRIVY_VERIFICATION_KEY').replace(/\\n/g, '\n');
   const db = database(); // no in-memory fallback when a project/key is missing

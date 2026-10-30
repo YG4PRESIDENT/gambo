@@ -1,21 +1,24 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import * as Crypto from 'expo-crypto';
 import { createDraft, reviseDraft, draftRevisionSchema, assertQuoteMatchesDraft, type DraftRevision, type BuyQuote } from '@gambo/core/bets';
-import { decodeSlip, editorInput, type Editor, type SavedSlip } from './slip-model';
+import { blankSlip, decodeSlip, editedSlipEditor, editorInput, restoredOwnedSlip, type Editor, type SavedSlip, type Selection } from './slip-model';
+import { acknowledgeOperation, terminalAcknowledgementSchema } from '@gambo/core/operations';
+import { acknowledgeBasket } from '@gambo/core/basket-signing';
 export type { Selection } from './slip-model';
 import { observeSlipChanges, readSlipBytes, writeSlipBytes } from '../storage/slip';
 import { apiV1Request } from '../api';
+import { squadBindingSchema, type SquadBinding } from '@gambo/core/squads';
 
-type Snapshot = SavedSlip & { ready: boolean; saving: boolean; error: string; version: number; contextEpoch: number; quote: BuyQuote | null };
+type Snapshot = SavedSlip & { ready: boolean; saving: boolean; error: string; version: number; contextEpoch: number; contextLoading: boolean; quote: BuyQuote | null };
 const emptyEditor = (): Editor => ({ text: '', stake: '20', mode: 'single', selections: [], basketConsent: false });
-let snapshot: Snapshot = { schema: 1, editor: emptyEditor(), revisions: [], synced: null, pending: null, ready: false, saving: false, error: '', version: 0, contextEpoch: 0, quote: null };
+let snapshot: Snapshot = { schema: 1, editor: emptyEditor(), revisions: [], synced: null, pending: null, ready: false, saving: false, error: '', version: 0, contextEpoch: 0, contextLoading: false, quote: null };
 const listeners = new Set<() => void>();
 let hydration: Promise<void> | null = null;
 let writes: Promise<void> = Promise.resolve();
 let synchronizations: Promise<unknown> = Promise.resolve();
 let observing = false;
 function emit(next: Snapshot) { snapshot = next; listeners.forEach((listener) => listener()); }
-function persisted(state: Snapshot): SavedSlip { return { schema: 1, editor: state.editor, revisions: state.revisions, synced: state.synced, pending: state.pending }; }
+function persisted(state: Snapshot): SavedSlip { return { schema: 1, editor: state.editor, revisions: state.revisions, synced: state.synced, pending: state.pending, terminal: state.terminal ?? null, squad: state.squad ?? null }; }
 export async function hydrateSlip(): Promise<void> {
   if (hydration) return hydration;
   if (!observing) {
@@ -57,11 +60,33 @@ export function useSlip(): Snapshot {
 }
 export const getSlip = () => snapshot;
 export async function flushSlip(): Promise<void> { await writes; if (snapshot.error) throw new Error(snapshot.error); }
-export function editSlip(patch: Partial<Editor>): Promise<void> {
-  return commit({ editor: { ...snapshot.editor, ...patch, basketConsent: patch.basketConsent === true ? true : false } });
+export async function editSlip(patch: Partial<Editor>): Promise<void> {
+  return commit({ editor: editedSlipEditor(snapshot, patch) });
+}
+// Synchronous exclusion BEFORE the first remote context read. This is not a
+// financial marker and never clears/replaces an original money operation.
+export async function withSlipContextLoad<T>(work: (current: () => boolean) => Promise<T>): Promise<T> {
+  if (snapshot.contextLoading) throw new Error('Wait for the original room context to load.');
+  const epoch = snapshot.contextEpoch + 1;
+  emit({ ...snapshot, contextLoading: true, quote: null, contextEpoch: epoch });
+  try { return await work(() => snapshot.contextEpoch === epoch); }
+  finally { emit({ ...snapshot, contextLoading: false }); }
+}
+export async function loadSquadSlip(editor: Editor, squad: SquadBinding, current: () => boolean = () => true): Promise<void> {
+  await flushSlip();
+  if (!current()) throw new Error('The original account or room context changed.');
+  if (snapshot.pending) throw new Error('Reconcile your original purchase first.');
+  await commit({ editor, squad: squadBindingSchema.parse(squad), revisions: [], synced: null, pending: null, terminal: null });
+}
+export async function detachSquadSlip(): Promise<void> {
+  if (snapshot.pending) throw new Error('Reconcile your original purchase first.');
+  await commit({ squad: null, revisions: [], synced: null, terminal: null });
 }
 export async function sealSlip(): Promise<DraftRevision> {
+  const epoch = snapshot.contextEpoch;
+  if (snapshot.contextLoading) throw new Error('Wait for the exact incoming room context before Lock In.');
   await flushSlip();
+  if (snapshot.contextLoading || snapshot.contextEpoch !== epoch) throw new Error('The reviewed slip context changed.');
   const input = editorInput(snapshot.editor);
   const previous = snapshot.revisions.at(-1);
   const runtime = { randomUUID: Crypto.randomUUID, now: () => new Date() };
@@ -120,9 +145,31 @@ export function clearQuote(): void {
   emit({ ...snapshot, quote: null, contextEpoch: snapshot.contextEpoch + 1,
     editor: snapshot.editor.basketConsent ? { ...snapshot.editor, basketConsent: false } : snapshot.editor });
 }
+export async function startBlankSlip(expectedVersion: number): Promise<void> {
+  await flushSlip();
+  if (snapshot.version !== expectedVersion) throw new Error('The local draft changed. Review starting over again.');
+  await commit(blankSlip(snapshot));
+}
+/** Explicit replacement only; the caller confirms discarding local-only edits first. */
+export async function restoreOwnedSlip(raw: unknown, selections: Selection[], guard: () => boolean): Promise<void> {
+  await flushSlip();
+  if (snapshot.pending || !guard()) throw new Error('Current slip/account changed or still needs reconciliation.');
+  const restored = restoredOwnedSlip(raw, selections);
+  if (encodeURIComponent(JSON.stringify(restored)).length > 192000) throw new Error('This full history exceeds safe device storage. Your current slip was retained.');
+  if (snapshot.synced && snapshot.synced.ownerId !== restored.synced!.ownerId) throw new Error('This device has another owner’s slip. Start a blank slip explicitly before switching owners.');
+  await commit(restored);
+}
+export async function acknowledgeTerminal(raw: unknown, guard: () => boolean): Promise<void> {
+  await flushSlip();
+  if (!snapshot.pending || !snapshot.synced || !guard()) throw new Error('The owned operation context changed.');
+  const terminal = terminalAcknowledgementSchema.parse(raw&&typeof raw==='object'&&'mode' in raw&&raw.mode==='basket'
+    ? acknowledgeBasket(raw,snapshot.pending,snapshot.synced.ownerId)
+    : acknowledgeOperation(raw, snapshot.pending, snapshot.synced.ownerId));
+  await commit({ pending: null, terminal });
+}
 export async function recordSubmission(quoteId: string, challengeId: string): Promise<void> {
   if (snapshot.pending) throw new Error('A submission already needs reconciliation. Do not place another copy.');
   const revision = snapshot.revisions.at(-1);
   if (!revision || snapshot.quote?.id !== quoteId) throw new Error('Quote context changed. Request fresh terms.');
-  await commit({ pending: { quoteId, challengeId, draftRevisionId: revision.id, startedAt: new Date().toISOString() } });
+  await commit({ pending: { quoteId, challengeId, draftRevisionId: revision.id, startedAt: new Date().toISOString() }, terminal: null });
 }

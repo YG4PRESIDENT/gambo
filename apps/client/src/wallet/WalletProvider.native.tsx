@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import { PrivyProvider, usePrivy, useLoginWithOAuth, useEmbeddedEthereumWallet, useRecoverEmbeddedWallet } from '@privy-io/expo';
 import { PrivyElements, useFundWallet } from '@privy-io/expo/ui';
@@ -6,6 +6,9 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import { polygon } from 'viem/chains';
 import { requestReviewedSignature } from '@gambo/core/signing';
 import { requestWalletLinkSignature } from '@gambo/core/account';
+import { requestSellSignature } from '@gambo/core/sell-signing';
+import { requestWalletActionSignature } from '@gambo/core/wallet-actions';
+import { requestProvisioningSignature } from '@gambo/core/wallet-provisioning';
 import { AdapterProvider, resolveOwnedFundingPlan, type WalletAdapter, type FundingAdapter, type FundingPlanResolver } from './context';
 
 function NativeBridge({ children, resolveFundingPlan }: { children: ReactNode; resolveFundingPlan?: FundingPlanResolver }) {
@@ -18,11 +21,17 @@ function NativeBridge({ children, resolveFundingPlan }: { children: ReactNode; r
   const [connected, setConnected] = useState<string | null>(null);
   const [recoveryRequired, setRecoveryRequired] = useState<string | null>(null);
   const identity = privy.user && embedded ? `${privy.user.id}:${embedded.address.toLowerCase()}` : null;
+  const session = `${privy.user?.id ?? ''}:${embedded?.address.toLowerCase() ?? ''}`;
+  const currentSession = useRef(session);
+  useLayoutEffect(() => { currentSession.current = session; });
+  function assertCurrentSession() { if (currentSession.current !== session) throw new Error('Personal account changed. Review again; no replacement is authorized.'); }
   async function providerForOwner() {
+    assertCurrentSession();
     if (!privy.isReady || !privy.user || !embedded || !identity) throw new Error('Personal wallet is not ready.');
     try {
       const provider = await embedded.getProvider();
       const accounts = await provider.request({ method: 'eth_accounts' });
+      assertCurrentSession();
       if (!Array.isArray(accounts) || !accounts.some((value) => typeof value === 'string' && value.toLowerCase() === embedded.address.toLowerCase())) throw new Error('Personal signing account is unavailable.');
       setConnected(identity); setRecoveryRequired(null);
       return provider;
@@ -35,13 +44,13 @@ function NativeBridge({ children, resolveFundingPlan }: { children: ReactNode; r
     async createPersonalWallet() {
       if (!privy.isReady || !privy.user) throw new Error('Sign in before creating your personal wallet.');
       if (embedded) throw new Error('Recover the existing personal wallet; do not create another.');
-      await create({ createAdditional: false });
+      assertCurrentSession(); await create({ createAdditional: false });
     },
     async recoverPersonalWallet(method) {
       if (!privy.isReady || !privy.user || !embedded) throw new Error('Sign in to the existing wallet account first.');
       if (!method) throw new Error('Choose the existing wallet recovery method. Passcode/key recovery UI is not connected.');
-      await recover({ recoveryMethod: method });
-      await providerForOwner();
+      assertCurrentSession(); await recover({ recoveryMethod: method });
+      assertCurrentSession(); await providerForOwner();
     },
     async signWalletLink(challenge, review) {
       const audience = process.env.EXPO_PUBLIC_WALLET_LINK_AUDIENCE;
@@ -59,6 +68,22 @@ function NativeBridge({ children, resolveFundingPlan }: { children: ReactNode; r
       const provider = await providerForOwner();
       return requestReviewedSignature(raw, review, embedded.address, (args) => provider.request(args));
     },
+    async signReviewedSell(challenge, review) {
+      if (!embedded) throw new Error('Wallet is not ready');
+      const provider = await providerForOwner();
+      return requestSellSignature(challenge, review, embedded.address, (args) => provider.request(args));
+    },
+    async signWalletProvisioning(challenge, review) {
+      if (!embedded) throw new Error('Personal signing wallet unavailable.');
+      const provider = await providerForOwner();
+      const signature = await requestProvisioningSignature(challenge, review, embedded.address, (args) => provider.request(args));
+      assertCurrentSession(); return signature;
+    },
+    async signWalletAction(challenge, review) {
+      if (!embedded) throw new Error('Wallet is not ready');
+      const provider = await providerForOwner();
+      return requestWalletActionSignature(challenge, review, embedded.address, (args) => provider.request(args));
+    },
   };
   const funding: FundingAdapter = {
     configured: !!resolveFundingPlan,
@@ -67,6 +92,7 @@ function NativeBridge({ children, resolveFundingPlan }: { children: ReactNode; r
       const plan = await resolveOwnedFundingPlan(planId, await privy.getAccessToken(), embedded.address, 'native', resolveFundingPlan);
       // Source USDC is not silently assumed to already be spendable pUSD.
       // Only the backend can issue a verified conversion/destination plan.
+      assertCurrentSession();
       await fundWallet({ address: plan.fundingAddress, chain: polygon, asset: 'USDC', amount: plan.amount });
     },
   };

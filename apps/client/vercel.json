@@ -1,4 +1,9 @@
 {
+  "regions": ["lhr1"],
+  "framework": null,
+  "installCommand": "cd ../.. && npm ci",
+  "buildCommand": "cd ../.. && NODE_ENV=production node tools/export-client.mjs --platform web",
+  "outputDirectory": "dist",
   "rewrites": [
     { "source": "/((?!api/|\\.well-known/|_expo/|assets/|favicon.ico).*)", "destination": "/index.html" }
   ]

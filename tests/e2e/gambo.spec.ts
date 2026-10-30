@@ -109,4 +109,20 @@ test('invalid public link returns 404 and execution endpoint stays disabled', as
   const execution = await request.post('/api/execute', { data: { region: 'anything', order: 'anything' } });
   expect(execution.status()).toBe(409);
   expect((await execution.json()).code).toBe('LIVE_TRADING_NOT_CONNECTED');
+  const liveness = await request.get('/api/health/live');
+  expect(liveness.ok()).toBe(true); expect((await liveness.json()).scope).toBe('process-liveness');
+  const readiness = await request.get('/api/health/readiness');
+  expect(readiness.status()).toBe(503);
+  const health = (await readiness.json()).data;
+  expect(health.ready).toBe(false); expect(health.database.migrations.expected).toBe(33);
+  expect(health.scope).toBe('infrastructure-only'); expect(health.financialClearance).toBe(false);
+  const capabilities = await request.get('/api/health/capabilities'); expect(capabilities.status()).toBe(200);
+  const facts = (await capabilities.json()).data;
+  expect(facts.financialReady).toBe(false); expect(facts.venue_execution.credentialAcceptanceVerified).toBe(false);
+  expect(facts.kalshi_feed.critical).toBe(false);
+  expect(facts.kalshi_feed.liveModelFallback).toBe(false);
+  for (const path of ['/api/wallet/ensure-ready', '/api/v1/wallet/ensure-ready']) {
+    expect((await request.post(path, { data: { action: 'prepare' } })).status()).toBe(401);
+    expect((await request.post(path, { headers: { Authorization: 'Bearer malformed extra' }, data: { action: 'prepare' } })).status()).toBe(401);
+  }
 });

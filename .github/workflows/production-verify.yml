@@ -1,0 +1,132 @@
+name: Private production build verification
+on:
+  push:
+    branches: [feat/solo-recovery]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: production-verify-${{ github.ref }}
+  cancel-in-progress: true
+# Existing standard included runners only. No cloud/store account, deployment,
+# registry publication, secrets, paid LLM or money action. No artifact/cache storage.
+jobs:
+  node-docker:
+    if: github.repository == 'YG4PRESIDENT/gambo'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      CI: 'true'
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.22.1
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run typecheck && npm run typecheck:client && npm run lint && npm test
+      - name: Current Expo peer compatibility
+        working-directory: apps/client
+        run: npx --no-install expo install --check
+      - name: Install browser verification runtime
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Compile current native Hermes and web JavaScript graphs
+        env:
+          NODE_ENV: production
+          EXECUTION_ENV: live
+          EXPO_PUBLIC_API_URL: https://api.example.invalid
+        run: npm run client:build -- --platform all --max-workers 2 --output-dir /tmp/gambo-platform-export
+      - name: Actual Docker API + durable worker lifecycle and isolated Sandbox browser journeys
+        env:
+          GAMBO_CI_CONTAINER_SMOKE: 'true'
+        run: |
+          docker build --tag gambo-verify:$GITHUB_SHA .
+          node tools/verify-container.mjs gambo-verify:$GITHUB_SHA
+      - name: Retire this isolated runner's verified API fixture layers before the separate web build
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          docker image rm gambo-verify:$GITHUB_SHA postgrest/postgrest:v16.5 postgres:17.10-bookworm
+          docker builder prune --all --force
+          df -h .
+      - name: Actual primary Expo web image and non-root startup
+        run: |
+          docker build --file Dockerfile.client --build-arg EXPO_PUBLIC_API_URL=https://api.example.invalid --tag gambo-web-verify:$GITHUB_SHA .
+          id=$(docker run -d -p 127.0.0.1:3020:8080 gambo-web-verify:$GITHUB_SHA)
+          trap 'status=$?; if [ "$status" -ne 0 ]; then docker logs "$id"; fi; docker rm -f -v "$id"; exit "$status"' EXIT
+          user=$(docker inspect --format '{{.Config.User}}' "$id")
+          case "$user" in ''|root|root:*|0|0:*) echo 'Non-root web image required'; exit 1;; esac
+          curl --fail --retry 10 --retry-all-errors --retry-connrefused --retry-delay 1 http://127.0.0.1:3020/ -o /tmp/gambo-web.html
+          grep -q 'id="root"' /tmp/gambo-web.html
+          curl --fail http://127.0.0.1:3020/squad/11111111-1111-4111-8111-111111111111 -o /dev/null
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3020/api/health/readiness)" = 404
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3020/.well-known/assetlinks.json)" = 404
+      - name: Release only the verified web build before host browser compilation
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          docker image rm gambo-web-verify:$GITHUB_SHA
+          docker builder prune --all --force
+      - name: Ordinary Expo and production-backed legacy browser journeys
+        run: npm run test:e2e:client && npm run test:e2e
+  android:
+    needs: node-docker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      EXECUTION_ENV: live
+      EXPO_PUBLIC_EXECUTION_ENV: live
+      EXPO_PUBLIC_SANDBOX_EXECUTION_MODE: 'false'
+      EXPO_PUBLIC_API_URL: https://api.example.invalid
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24.22.1
+          package-manager-cache: false
+      - run: npm ci
+      - working-directory: apps/client
+        run: npx --no-install expo prebuild --platform android --no-install
+      - name: Build actual Android custom development client APK (not Expo Go / JS export)
+        working-directory: apps/client/android
+        run: ./gradlew :app:assembleDebug --no-daemon -PreactNativeArchitectures=arm64-v8a -Dorg.gradle.jvmargs=-Xmx4g
+      - name: Verify native artifact
+        run: test -s apps/client/android/app/build/outputs/apk/debug/app-debug.apk
+  ios:
+    needs: android
+    runs-on: macos-26
+    timeout-minutes: 35
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      EXECUTION_ENV: live
+      EXPO_PUBLIC_EXECUTION_ENV: live
+      EXPO_PUBLIC_SANDBOX_EXECUTION_MODE: 'false'
+      EXPO_PUBLIC_API_URL: https://api.example.invalid
+      NODE_OPTIONS: --max-old-space-size=4096
+      RCT_NO_LAUNCH_PACKAGER: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24.22.1
+          package-manager-cache: false
+      - run: npm ci
+      - working-directory: apps/client
+        run: npx --no-install expo prebuild --platform ios --no-install
+      - working-directory: apps/client/ios
+        run: pod install
+      - name: Build actual iOS custom development client (unsigned simulator, not store/device acceptance)
+        working-directory: apps/client/ios
+        run: xcodebuild -workspace Gambo.xcworkspace -scheme Gambo -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/gambo-native CODE_SIGNING_ALLOWED=NO build
+      - name: Verify native artifact
+        run: test -d /tmp/gambo-native/Build/Products/Debug-iphonesimulator/Gambo.app

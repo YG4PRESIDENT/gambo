@@ -7,8 +7,11 @@ import type { RedemptionHistory } from '@gambo/core/redemption';
 import { formatUnits } from '@gambo/core/money';
 import { apiV1Request } from '../api';
 import { useGamboWallet } from '../wallet/useGamboWallet';
+import { useSandbox } from '../sandbox/SandboxProvider';
+import { SandboxBetsScreen } from '../sandbox/SandboxBetsScreen';
 
-export default function BetsScreen() {
+export default function BetsScreen() { return useSandbox().enabled ? <SandboxBetsScreen /> : <LiveBetsScreen />; }
+function LiveBetsScreen() {
   const wallet = useGamboWallet();
   const adapter = useRef(wallet);
   useLayoutEffect(() => { adapter.current = wallet; });
@@ -35,7 +38,7 @@ export default function BetsScreen() {
         const token = await adapter.current.getAccessToken();
         if (!active) return;
         if (!token) throw new Error('Sign in again to read your own bets.');
-        const view = await apiV1Request<PortfolioView>('/api/v1/portfolio', { token, signal: controller.signal });
+        const view = await apiV1Request<PortfolioView>('/api/v1/portfolio?refresh=true', { token, signal: controller.signal });
         if (active) setResult({ sessionKey, view, redemptions: null });
         if (active && view.snapshot) {
           try {
@@ -59,7 +62,7 @@ export default function BetsScreen() {
     <ScrollView contentContainerStyle={{ padding: 24, gap: 18 }}>
       <Link href="/" dismissTo>Back to Create</Link>
       <Text accessibilityRole="header" style={{ fontSize: 30, fontWeight: '700' }}>My Bets</Text>
-      <Text>Your personal wallet only. An order submission is not a fill.</Text>
+      <Text>Your picks. Your positions.</Text>
       {!wallet.authenticated ? <View style={{ gap: 12 }}>
         <Text>{wallet.configured ? 'Sign in to see your actual orders and owned positions.' : 'Account services are not configured. No account, wallet or positions are assumed to exist.'}</Text>
         <Link href="/account">Go to Account</Link>
@@ -88,12 +91,12 @@ export default function BetsScreen() {
               <Text>{position.mode === 'basket' ? 'Basket leg · settles independently' : position.mode === 'combo' ? 'True Combo position' : position.mode === 'single' ? 'Single position' : 'Unattributed wallet holding'}</Text>
               <Text>Owned: {formatUnits(BigInt(position.ownedUnits))} shares</Text>
               <Text>Unreserved at last reconciliation: {position.availableUnits === null ? 'not reconciled' : `${formatUnits(BigInt(position.availableUnits))} shares`}</Text>
-              <Text>Remaining cost basis: {position.costBasisUnits === null ? 'unknown' : `${formatUnits(BigInt(position.costBasisUnits))} pUSD · confirmed-fill FIFO`}</Text>
-              <Text>Indicative value: {position.indicativeValueUnits === null ? 'unavailable' : `${formatUnits(BigInt(position.indicativeValueUnits))} pUSD (not a cash-out quote)`}</Text>
+              <Text>Remaining cost basis: {position.costBasisUnits === null ? 'unknown' : `$${formatUnits(BigInt(position.costBasisUnits))}`}</Text>
+              <Text>Indicative value: {position.indicativeValueUnits === null ? 'unavailable' : `$${formatUnits(BigInt(position.indicativeValueUnits))} estimate`}</Text>
               <Text>Venue resolution: {position.resolution.state}. Final score alone does not settle this contract.</Text>
-              <Button title="Cash-out unavailable" disabled />
+              {position.resolution.state !== 'resolved' && BigInt(position.ownedUnits) > 0n ? <Link href={{ pathname: '/position', params: { action: 'sell', positionKey: position.key, sizeUnits: position.availableUnits ?? position.ownedUnits } }}>Request fresh cash-out terms</Link> : <Text>Cash-out requires fresh unreserved owned units.</Text>}
               <Text>{position.asset.kind === 'combo' ? 'Requires an available SELL RFQ with actual net proceeds.' : 'Requires fresh owned units and executable bid liquidity. Basket legs sell independently.'}</Text>
-              {position.resolution.state === 'resolved' ? <><Button title="Redemption not connected" disabled /><Text>Redemption needs supported owner authorization and a confirmed wallet receipt; resolution alone is not a payout.</Text></> : null}
+              {position.resolution.state === 'resolved' ? <><Link href={{ pathname: '/position', params: position.asset.kind === 'clob' ? { action: 'redeem', conditionId: position.asset.conditionId } : { action: 'redeem', positionId: position.asset.positionId } }}>Request exact redemption review</Link><Text>Only supported amount-bounded redemption is executable. Resolution alone is not a payout.</Text></> : null}
             </View>)}
           </> : null}
           {result?.redemptionError ? <Text>{result.redemptionError}</Text> : null}
@@ -111,7 +114,6 @@ export default function BetsScreen() {
           </View> : null}
         </> : null}
       </>}
-      <Text>Selling, venue redemption and bank/card payout are separate. Liquidity and proceeds are never guaranteed.</Text>
       <Link href="/account">Account and money route status</Link>
     </ScrollView>
   </SafeAreaView>;
