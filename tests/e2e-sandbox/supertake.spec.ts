@@ -20,6 +20,17 @@ async function join(page: Page, url: string, name: string) {
   await expect(page.getByText(`${name} · you`, { exact: true })).toBeVisible();
 }
 
+async function reviewedRoomLockIn(page: Page) {
+  await page.getByRole('button', { name: 'Lock In Supertake ($20)', exact: true }).click();
+  const review = page.getByText('Ready to back it?', { exact: true });
+  const placed = page.getByRole('button', { name: 'Cash Out My Share', exact: true });
+  // A cold/new room revision can invalidate the old preview. Review that exact
+  // newly returned quote explicitly; never re-click/retry the purchase button.
+  await expect.poll(async () => await review.isVisible() || await placed.isVisible(), { timeout: 20000 }).toBe(true);
+  if (await review.isVisible()) await page.getByRole('dialog').getByRole('button', { name: 'Lock In Supertake ($20)', exact: true }).click();
+  await expect(placed).toBeVisible({ timeout: 20000 });
+}
+
 test('AI take → exact-stat Co-Pilot → labeled Sharp Edge → Basket slider → explicit independent positions', async ({ page }) => {
   await studio(page);
   await page.getByLabel('Your sports take').fill('Broncos roll, Bo Nix 2+ TD passes, defense holds them under 20 — put $30 on it');
@@ -59,6 +70,13 @@ test('three independent users co-draft, lock, Tail, legwise Fade and cash out wi
   const b = await browser.newContext({ baseURL: 'http://localhost:8081', viewport: page.viewportSize()! });
   const c = await browser.newContext({ baseURL: 'http://localhost:8081', viewport: page.viewportSize()! });
   try {
+    // Deliberately stale PREVIEW identity only: execution still uses the actual
+    // server quote and signature, with explicit fresh-review consent in the UI.
+    await page.route('**/api/v1/sandbox/preview', async (route) => {
+      const response = await route.fetch(), body = await response.json();
+      if (body.ok && body.data?.preview) body.data.preview.fingerprint = `0x${'0'.repeat(64)}`;
+      await route.fulfill({ response, json: body });
+    });
     await studio(page);
     await page.getByLabel('Your sports take').fill('Broncos win and Steelers win');
     await page.getByRole('button', { name: 'Find exact markets', exact: true }).click();
@@ -78,16 +96,16 @@ test('three independent users co-draft, lock, Tail, legwise Fade and cash out wi
     await page.getByRole('button', { name: 'Load My Personal Take (own stake)', exact: true }).click();
     // Shared room reference budgets and Tail/Fade never replace a personal stake.
     await expect(page.getByRole('button', { name: 'Lock In Supertake ($20)', exact: true })).toBeEnabled();
-    await page.getByRole('button', { name: 'Lock In Supertake ($20)', exact: true }).click();
-    await expect(friend.getByText('Yahir locked in $20 🔥', { exact: true })).toBeVisible();
+    await reviewedRoomLockIn(page);
+    await expect(friend.getByText('Yahir locked in $20 🔥', { exact: true })).toBeVisible({ timeout: 20000 });
     await friend.getByRole('button', { name: '🔥 Tail Take ($20)', exact: true }).first().click();
     await expect(friend.getByRole('button', { name: 'Lock In Supertake ($20)', exact: true })).toBeEnabled();
-    await friend.getByRole('button', { name: 'Lock In Supertake ($20)', exact: true }).click();
+    await reviewedRoomLockIn(friend);
     await join(fader, url, 'Alex');
     await fader.getByRole('button', { name: '💀 Fade Take ($20)', exact: true }).first().click();
     await expect(fader.getByText('Opposite outcomes on every leg', { exact: false })).toBeVisible();
     await expect(fader.getByRole('button', { name: 'Lock In Supertake ($20)', exact: true })).toBeEnabled();
-    await fader.getByRole('button', { name: 'Lock In Supertake ($20)', exact: true }).click();
+    await reviewedRoomLockIn(fader);
     await expect(page.getByLabel('Squad Sweat Header')).toHaveText('🔥 2 Riding · 💀 1 Fading');
     await page.getByRole('button', { name: 'Cash Out My Share', exact: true }).click();
     await page.getByRole('button', { name: /^Confirm Cash Out \(/ }).click();
