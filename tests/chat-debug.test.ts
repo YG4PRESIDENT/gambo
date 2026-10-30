@@ -25,6 +25,7 @@ test('group takes preserve exact amounts/statistics, ask on ambiguous TDs, and S
 });
 test('actual SQL persists chat dedupe/once-only send claims, blocks unsupported group tapbacks, journals Fuel, and emits receipts independently per opted-in channel',async()=>{
  const db=new PGlite();try{await db.exec('create role anon;create role authenticated;create role service_role bypassrls;grant usage on schema public to service_role;');for(const m of await migrationManifest())await db.exec(m.sql);await db.exec(await readFile('tools/sandbox-schema.sql','utf8'));await db.exec(await readFile('tools/sandbox-debug-schema.sql','utf8'));
+ assert.equal((await db.query<{v:number}>('select gambo_chat_collect_receipts() v')).rows[0]!.v,0);
  const conversation={id:crypto.randomUUID(),externalKey:'app_fixture:conv_fixture',channel:'imessage',providerConversation:'conv_fixture',deliveryMode:'local',conversationType:'group'},event={key:'app_fixture:evt_fixture',fingerprint:'a'.repeat(64),text:'@Gambo Broncos win for $25',messageId:'msg_fixture'};
  const accept=async(value=event)=>(await db.query<{v:boolean}>('select gambo_chat_accept($1::jsonb,$2::jsonb) v',[JSON.stringify(conversation),JSON.stringify(value)])).rows[0]!.v;
  assert.equal(await accept(),true);assert.equal(await accept(),false);await assert.rejects(accept({...event,fingerprint:'b'.repeat(64)}),/changed/);
