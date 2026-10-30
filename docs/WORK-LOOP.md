@@ -14,7 +14,7 @@ Start Pi in this repository (`cd ~/Projects/gambo && pi`), grant project trust a
 
 ## Queue
 
-Current source authority: [Four-gate pass after `7688c3f`](implementation/FINAL-GATES.md). W01–W15 preserve their checkpoint evidence, not unchanged current-source certification. W16 supersedes the prior strict-legal-reference, wallet-executor and tracked-Squad/accounting gaps.
+Current source authority: [Local visual verification and chat pass](implementation/LOCAL-VERIFICATION-CHAT.md). Standing authorization covers all local migrations; always restore/leave http://localhost:8081 and /debug running. [Preceding four-gate pass](implementation/FINAL-GATES.md). W01–W15 preserve their checkpoint evidence, not unchanged current-source certification. W16 supersedes the prior strict-legal-reference, wallet-executor and tracked-Squad/accounting gaps.
 
 | ID | Status | Connected outcome / acceptance |
 |---|---|---|
@@ -36,6 +36,8 @@ Current source authority: [Four-gate pass after `7688c3f`](implementation/FINAL-
 | W15 | OPEN-WEIGHTS / CANONICAL / LIVE PERSISTENCE / GUARDED GASLESS FUEL | Fetch-only primary/fallback with strict schema and quota; 824 teams and rejected real-rule counterexample, no fake verified seed; production room RLS/OCC and atomic personal BUY binding plus canonical receipt SSE/Broadcast; native/web exact DepositWallet Fuel and once-only finalized credit; separate signed issuer intake and journal-derived double-entry worker. 170 checks/all 40 journeys/types/lint/exports and actual API/worker/web Docker startup, Android APK and unsigned iOS simulator builds pass in private CI; 20 immutable local migrations/privileges verified. Wallet setup/full external-history accounting/live Squad exit/marks and real acceptance remain open. [Exact boundaries](implementation/OPEN-WEIGHTS-CUTOVER.md). |
 
 | W16 | FOUR SOURCE GATES / ACTUAL FULL PRIVATE CI PASS | Informational exact-fixture Kalshi with Rules differ, no readiness/arbitrage dependency; atomic personal FIFO exposure/exits, fresh indicative midpoint/P&L and durable room invalidations; original idempotent sponsored wallet setup with explicit capped approval/auth phases and encrypted recovery; balanced transition journal/invariant worker; infrastructure-only health and separate capabilities. Exact source `1d49799`: [full green CI](https://github.com/YG4PRESIDENT/gambo/actions/runs/40944034893), 176 checks, all 40 browser journeys, types/lint/peers/exports, both actual Docker images/API+worker lifecycle, Android APK and unsigned iOS simulator app pass. Migrations 21–24 compose in isolated PGlite and actual CI PostgreSQL/PostgREST; the 20 prior bytes remain immutable and persistent local data remains at 20. No provider/customer permission, hosted apply, real money, complete external history or live Basket aggregate acceptance is implied. |
+
+| W17 | LOCAL DASHBOARD / GROUP CHAT / STANDING STACK | Applied/verified all 26 local migrations without resetting data; standing local authorization and end-of-turn running requirement recorded. `/debug` subsystem grid, five actual browser/SQL/virtual-ledger diagnostics, three-channel local group simulator and room drawer, dynamic PNG/SVG, signed Flow webhook/durable delivery/own-receipt opt-in. Real provider group limitations explicit; links/messages never authorize purchases. Local 180 checks / 44 browser journeys / types / lint / peers / all-platform exports pass; current-source CI evidence is recorded in the linked scope. No actual Flow signup/send, real money or hosted/customer SQL. |
 
 ## Checkpoint rules
 

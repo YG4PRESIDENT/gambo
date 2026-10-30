@@ -143,6 +143,7 @@ async function fuelAction(owner: string, raw: unknown) {
 }
 export async function sandboxRead(request: Request, path: string) {
   assertSandboxRequest(request);
+  if (path.startsWith('debug/')) return (await import('../debug/local')).debugRead(request, path);
   if (path.startsWith('rooms/')) return { room: await readSquadRoom(request, path.split('/')[1]!, request.headers.has('authorization') ? await actor(request) : undefined) };
   if (path === 'reference') return { feed: await kalshiFeedStatus() };
   if (path === 'config') return { realm: 'sandbox', enabled: true, initialBalanceUnits: '1000000000' };
@@ -162,6 +163,7 @@ export async function sandboxRead(request: Request, path: string) {
 }
 export async function sandboxWrite(request: Request, path: string, raw: unknown) {
   assertSandboxRequest(request);
+  if (path.startsWith('debug/')) return (await import('../debug/local')).debugWrite(request, path, raw);
   if (path === 'rooms' || path.startsWith('rooms/')) return squadWrite(request, path.split('/'), raw);
   if (path === 'copilot') {
     const input = z.object({ text: z.string().min(1).max(4000), source: z.enum(['live', 'practice']), quick: z.enum(['tnf', 'fade_favorite', 'safe_parlay']).optional(), passingConfirmed: z.boolean().optional() }).strict().parse(raw);

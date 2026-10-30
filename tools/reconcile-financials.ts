@@ -7,8 +7,10 @@ import { runNodeFinancialRecovery } from '../src/lib/server/operations/worker';
 import { reconcileFinancialLedger } from '../src/lib/server/accounting/ledger';
 import { publishLiveSquadReceipts } from '../src/lib/server/squads/live';
 import { refreshLiveSquadMarks } from '../src/lib/server/squads/marks';
+import { runMessagingRecovery } from '../src/lib/server/messaging/runtime';
 import { recoverWalletProvisioning } from '../src/lib/server/accounts/provisioning';
-// Full Node worker: observation/reconciliation only. Never signs, prepares or resubmits money.
+// Money recovery remains observation-only. Social messaging has its own durable,
+// explicitly enabled delivery gate; it never signs/prepares/resubmits money.
 async function main() {
   const args = process.argv.slice(2);
   if (args.some((arg) => arg !== '--watch')) throw new Error('Only --watch is supported');
@@ -24,6 +26,9 @@ async function main() {
   let marksBusy = false;
   const marks = async () => { if (mode !== 'live' || marksBusy || stop.signal.aborted) return; marksBusy = true; try { await refreshLiveSquadMarks(db); } finally { marksBusy = false; } };
   const markTimer = setInterval(() => void marks().catch(() => undefined), 10000);
+  let chatBusy=false;
+  const chat=async()=>{if(chatBusy||stop.signal.aborted)return;chatBusy=true;try{return await runMessagingRecovery(db);}finally{chatBusy=false;}};
+  const chatTimer=watch?setInterval(()=>void chat().catch(()=>console.error(JSON.stringify({code:'CHAT_RECOVERY_UNCONFIRMED',financialAuthority:false}))),5000):undefined;
   try { do {
     try {
       health = 'ticking'; await pulse(health); const result = await runNodeFinancialRecovery(db, { enabled: true, limit: 5 });
@@ -32,10 +37,11 @@ async function main() {
       const ledgerInspected = mode === 'live' ? await reconcileFinancialLedger(db) : 0;
       const squadInspected = mode === 'live' ? await publishLiveSquadReceipts(db) : 0;
       await marks();
-      health = 'ok'; await pulse(health); console.log(JSON.stringify({ ...result, setupInspected, fuelInspected, ledgerInspected, squadInspected }));
+      const chatInspected=await chat().catch(()=>({inbox:0,outbound:0,unconfirmed:true}));
+      health = 'ok'; await pulse(health); console.log(JSON.stringify({ ...result, setupInspected, fuelInspected, ledgerInspected, squadInspected, chatInspected }));
     } catch { health = 'degraded'; await pulse(health).catch(() => undefined); console.error(JSON.stringify({ code: 'RECOVERY_TICK_UNCONFIRMED', mayResubmit: false })); if (!watch) process.exitCode = 1; }
     if (watch && !stop.signal.aborted) try { await setTimeout(30000, undefined, { signal: stop.signal }); } catch { /* drain original bounded reads */ }
   } while (watch && !stop.signal.aborted); }
-  finally { clearInterval(timer); clearInterval(markTimer); await pulse('stopped').catch(() => undefined); }
+  finally { clearInterval(timer); clearInterval(markTimer); clearInterval(chatTimer); await pulse('stopped').catch(() => undefined); }
 }
 void main().catch(() => { console.error(JSON.stringify({ code: 'RECOVERY_START_UNCONFIRMED', mayResubmit: false })); process.exitCode = 1; });

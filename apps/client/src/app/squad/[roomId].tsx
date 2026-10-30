@@ -3,7 +3,6 @@ import { Pressable, ScrollView, Share, Text, TextInput, View } from 'react-nativ
 import { Link, useLocalSearchParams } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { formatUnits } from '@gambo/core/money';
 import type { DraftInput, Leg } from '@gambo/core/bets';
 import { squadBindingSchema } from '@gambo/core/squads';
 import type { SandboxQuoteRequest } from '@gambo/core/sandbox';
@@ -12,17 +11,20 @@ import { SandboxActionSheet } from '../../sandbox/SandboxActionSheet';
 import { ActionButton } from '../../components/ActionButton';
 import { useSquadRoom } from '../../features/squads/useSquadRoom';
 import { useSquadClient } from '../../features/squads/useSquadClient';
+import { ChatSimulator } from '../../features/debug/ChatSimulator';
+import { ChatProposal } from '../../features/squads/ChatProposal';
 import { useSlipUI } from '../../features/slip/SlipUi';
 import { useMarketCatalog } from '../../features/markets/useMarketCatalog';
 import { MarketBoard } from '../../features/markets/MarketBoard';
-import { loadSquadSlip, type Selection } from '../../state/slip';
+import { loadSquadSlip, getSlip, type Selection } from '../../state/slip';
 import { consumerMessage, dollars, exactDollars, multiplier } from '../../presentation/money';
 const signed = (value: string) => `${BigInt(value) < 0n ? '−' : '+'}${dollars(BigInt(value) < 0n ? -BigInt(value) : BigInt(value))}`;
 type Action = Exclude<SandboxQuoteRequest, { kind: 'buy' }>;
 export default function SquadRoomScreen() {
-  const params = useLocalSearchParams<{ roomId: string | string[] }>(), id = typeof params.roomId === 'string' ? params.roomId : '';
+  const params = useLocalSearchParams<{ roomId: string | string[]; action?: string | string[] }>(), id = typeof params.roomId === 'string' ? params.roomId : '';
   const squadClient = useSquadClient(), sandbox = useSandbox(), { room, status, error, refresh } = useSquadRoom(id), ui = useSlipUI();
   const catalog = useMarketCatalog('nfl', '', 0, room?.draft.source);
+  const [showChat, setShowChat] = useState(false);
   const [name, setName] = useState('Player'), [busy, setBusy] = useState(false), [notice, setNotice] = useState(''), [showBoard, setShowBoard] = useState(false);
   const [action, setAction] = useState<Action | null>(null), [pickExit, setPickExit] = useState(false);
   const inFlight = useRef(false);
@@ -40,7 +42,7 @@ export default function SquadRoomScreen() {
     void run(async () => {
       const value = await squadClient.request<{ input: DraftInput; selections: Selection[]; squad: unknown; source: 'live' | 'practice' }>(`rooms/${id}`, { action: 'copy', revision: room.revision, receiptId, fade });
       const input = value.input;
-      await loadSquadSlip({ text: input.text, stake: formatUnits(BigInt(input.budgetUnits)), mode: input.mode, selections: value.selections, basketConsent: input.mode === 'basket' }, squadBindingSchema.parse(value.squad));
+      await loadSquadSlip({ text: input.text, stake: getSlip().editor.stake, mode: input.mode, selections: value.selections, basketConsent: input.mode === 'basket' }, squadBindingSchema.parse(value.squad));
       if (sandbox.enabled) sandbox.setSource(value.source); ui.setExpanded(true);
       setNotice(fade ? 'Opposite legs loaded. Review your own price and stake below.' : 'Exact picks loaded. Your own Lock In is still required.');
     });
@@ -59,16 +61,18 @@ export default function SquadRoomScreen() {
     </View>
     <ScrollView contentContainerStyle={{ padding: 20, gap: 18, maxWidth: 940, width: '100%', alignSelf: 'center', paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Link href="/" style={{ color: '#087f50' }}>← Solo studio</Link>{room ? <Pressable accessibilityRole="button" accessibilityLabel="Share Squad Room" onPress={() => void Clipboard.setStringAsync(room.shareUrl).then(() => { setNotice('Rich room link copied.'); void Share.share({ message: `Sweat this Supertake with me: ${room.shareUrl}`, url: room.shareUrl }).catch(() => undefined); })}><Text style={{ color: '#087f50', fontWeight: '800' }}>Share Room ↗</Text></Pressable> : null}</View>
-      {!room ? <Text accessibilityRole="alert">{error || 'Opening your room…'}</Text> : <>
+      {!room ? <><Text accessibilityRole="alert">{error || 'Opening your room…'}</Text><ChatProposal id={id} onJoined={()=>void refresh()}/></> : <>
+        {params.action==='tail'||params.action==='fade'?<View style={{padding:16,backgroundColor:'#ddedcf',borderRadius:14,gap:10}}><Text>{params.action==='fade'?'Legwise Fade':'Tail'} requested by the link. Opening it did not join, sign, lock or buy. Your own stake is retained.</Text>{room.me&&room.locked?<ActionButton title={`Load ${params.action==='fade'?'my opposite legs':'my Tail'} for personal review`} disabled={busy} onPress={()=>copy(null,params.action==='fade')}/>:<Text>Join explicitly; the creator must lock this exact draft first.</Text>}</View>:null}
         {!room.me ? <View style={{ backgroundColor: '#fff', borderRadius: 20, padding: 20, gap: 13 }}><Text style={{ color: '#173c2e', fontSize: 22, fontWeight: '900' }}>The group chat is going live.</Text><TextInput accessibilityLabel="Squad display name" value={name} maxLength={24} onChangeText={setName} placeholder="Your display name" style={{ backgroundColor: '#edf4e6', padding: 13, borderRadius: 11 }} /><ActionButton title={squadClient.authenticated ? 'Join Squad Room' : 'Sign in to join Squad'} disabled={busy} onPress={join} /></View> : null}
         <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>{room.members.filter(() => room.realm === 'sandbox' || !!room.me).map((member) => <View key={member.id} style={{ backgroundColor: member.id === room.me ? '#dff2cc' : '#fff', padding: 13, borderRadius: 15, minWidth: 125, gap: 6 }}><Text style={{ fontWeight: '800', color: '#173c2e' }}>{member.displayName}{member.id === room.me ? ' · you' : ''}</Text><Text style={{ color: '#56724c', fontSize: 11 }}>{member.positionStatus === 'EXITED' ? 'Exited Early' : member.positionStatus === 'SETTLED' ? 'Settled' : member.positionStatus === 'PARTIALLY_EXITED' ? 'Partially exited · independently owned' : member.openPositions === null ? 'Scope unavailable' : member.openPositions ? member.stance === 'fade' ? '💀 Fading' : '🔥 Riding' : BigInt(member.stakeUnits) > 0n ? 'Exited' : 'Drafting'}</Text><Text accessibilityLabel={`P&L ${member.displayName}`} style={{ fontWeight: '800', color: member.pnlUnits === null || BigInt(member.pnlUnits) >= 0n ? '#087f50' : '#a65c39' }}>{member.pnlUnits === null ? 'P&L unavailable' : signed(member.pnlUnits)} / {member.pnlUnits !== null && BigInt(member.stakeUnits) ? (Number(BigInt(member.pnlUnits) * 10000n / BigInt(member.stakeUnits)) / 100).toFixed(1) : member.pnlUnits === null ? '—' : '0.0'}%</Text>{room.realm === 'live' ? <><Text style={{ fontSize: 11, color: '#56724c' }}>Value {member.markUnits === null ? 'unavailable' : exactDollars(member.markUnits)} · indicative midpoint, not cash-out</Text><Text style={{ fontSize: 11, color: '#56724c' }}>Unrealized {member.unrealizedPnlUnits == null ? 'unavailable' : signed(member.unrealizedPnlUnits)} · Realized {member.realizedPnlUnits == null ? 'unattributed' : signed(member.realizedPnlUnits)}</Text></> : null}</View>)}</View>
         <View style={{ backgroundColor: '#fff', borderRadius: 22, padding: 21, gap: 13 }}><Text style={{ color: '#173c2e', fontSize: 23, fontWeight: '900' }}>The Squad Draft <Text style={{ color: '#7b9270', fontSize: 13 }}>revision {room.revision}</Text></Text>
           {room.draft.picks.map((pick, i) => <View key={legKeyFor(pick.leg)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Text style={{ flex: 1, lineHeight: 23, color: '#355430' }}>{i + 1}. {pick.label}</Text>{!room.locked && pick.addedBy === room.me ? <Pressable accessibilityRole="button" accessibilityLabel={`Remove room pick ${i + 1}`} disabled={busy} onPress={() => toggle(pick.leg)}><Text style={{ padding: 12 }}>×</Text></Pressable> : null}</View>)}
           <Text style={{ color: '#66835c', fontSize: 12 }}>Reference {room.multiplierPpm ? multiplier(room.multiplierPpm) : 'unavailable'} · {room.draft.input.mode === 'basket' ? 'independent leg payouts' : room.draft.input.mode === 'combo' ? 'all picks must win' : 'one exact outcome'}</Text>
           {!room.locked && room.me ? <><ActionButton title={showBoard ? 'Hide co-draft matrix' : 'Add / toggle my picks'} secondary disabled={busy} onPress={() => setShowBoard(!showBoard)} />{room.me === room.creatorId ? <ActionButton title={`Lock Squad Draft (r${room.revision})`} disabled={busy} onPress={() => void run(async () => { await squadClient.request(`rooms/${id}`, { action: 'lock', revision: room.revision }); await refresh(); })} /> : <Text style={{ color: '#839578', fontSize: 12 }}>Your picks stay yours. The creator locks the shared revision.</Text>}</> : null}
-          {room.locked && room.me ? <ActionButton title="Load My Personal Take ($25)" secondary disabled={busy || !!sandbox.pending} onPress={() => copy(null, false)} /> : null}
+          {room.locked && room.me ? <ActionButton title="Load My Personal Take (own stake)" secondary disabled={busy || !!sandbox.pending} onPress={() => copy(null, false)} /> : null}
         </View>
         {showBoard && !room.locked ? <MarketBoard markets={catalog.markets} events={catalog.events} onNotice={setNotice} selectedLegs={room.draft.input.legs} disabled={busy || !room.me} onPick={(market, index) => toggle({ eventId: market.eventId, marketId: market.id, outcomeIndex: index })} /> : null}
+        {__DEV__?<><ActionButton title={showChat?'Hide Group Chat Bot preview':'💬 Preview Group Chat Bot'} secondary onPress={()=>setShowChat(!showChat)}/>{showChat?<ChatSimulator roomId={id}/>:null}</>:null}
         <Text style={{ color: '#173c2e', fontSize: 24, fontWeight: '900' }}>The sweat stream.</Text>
         {!room.events.some((event) => event.kind === 'buy') ? <Text style={{ color: '#768e68' }}>First take gets the room going. Every Lock In is personal.</Text> : null}
         {[...room.events].reverse().map((event) => <View key={event.id} style={{ backgroundColor: event.kind === 'buy' ? '#fff' : '#e8f0df', padding: 18, borderRadius: 20, gap: 11 }}>

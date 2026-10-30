@@ -38,7 +38,11 @@ export function practiceCatalog(now = Date.now()): PracticeCatalog {
             groupTitle: 'Combined points', line: '41.5', clobStatus: 'open', comboStatus: 'enabled', outcomes: [
               { index: 0, label: 'Yes · game under 41.5', clobTokenId: null, comboPositionId: null, referencePrice: '0.52' },
               { index: 1, label: 'No · game over 41.5', clobTokenId: null, comboPositionId: null, referencePrice: '0.48' }] },
-        ] : [])], });
+        ] : index === 4 ? [{ id: '995000000000', eventId: id, question: 'LeBron James: 25+ points', slug: 'practice-lebron-25-points', marketType: 'player_prop',
+          rules: 'Practice fixture only. YES if LeBron James scores at least 25 points in this Lakers–Celtics game, including overtime. Not rebounds, assists or a different fixture.', conditionId: null,
+          groupTitle: 'Player points', line: '25', clobStatus: 'open', comboStatus: 'enabled', outcomes: [
+            { index: 0, label: 'Yes · 25+ points', clobTokenId: null, comboPositionId: null, referencePrice: '0.58' },
+            { index: 1, label: 'No · fewer than 25 points', clobTokenId: null, comboPositionId: null, referencePrice: '0.42' }] }] : [])], });
   });
   return { source: 'sandbox-fixture', priceKind: 'indicative', fetchedAt: new Date(now).toISOString(), coverage: { eventEndDateMin: new Date(now).toISOString() },
     events, unavailableCompetitions: [], truncatedCompetitions: [] };

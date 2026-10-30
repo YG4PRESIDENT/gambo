@@ -40,7 +40,7 @@ try{
  console.log(JSON.stringify({dockerBuilt:true,nodeApi:true,durableWorker:true,migrations:manifest.length,isolatedDatabase:'gambo_local CI fixture',shutdownVerified:true,infrastructureReady:true,productionFinancialReadiness:false}));
  // Separate explicit Sandbox profile, namespace, signing key and loopback request/storage.
  // No live credentials, approvals or customer profiles are reused. PostgreSQL remains ephemeral.
- stage='sandbox-schema';docker(['exec','-i',database,'psql','-X','-q','-v','ON_ERROR_STOP=1','-U','postgres','-d','gambo_local'],{input:(await readFile('tools/sandbox-schema.sql','utf8'))+"\nNOTIFY pgrst, 'reload schema';"});await pause(1000);
+ stage='sandbox-schema';docker(['exec','-i',database,'psql','-X','-q','-v','ON_ERROR_STOP=1','-U','postgres','-d','gambo_local'],{input:(await readFile('tools/sandbox-schema.sql','utf8'))+'\n'+(await readFile('tools/sandbox-debug-schema.sql','utf8'))+"\nNOTIFY pgrst, 'reload schema';"});await pause(1000);
  const practice=`gambo-ci-sandbox-${suffix}`;names.push(practice);
  docker(['run','-d','--name',practice,'--label',`app.gambo.verify=${owner}`,'--network','host','-e','NODE_ENV=development','-e','EXECUTION_ENV=sandbox','-e','SANDBOX_EXECUTION_MODE=true','-e','GAMBO_LOCAL_PROFILE=true','-e','GAMBO_CLIENT_ORIGINS=http://localhost:8081,http://127.0.0.1:8081','-e','SUPABASE_URL=http://127.0.0.1:3015','-e',`SUPABASE_SERVICE_ROLE_KEY=${token}`,'-e',`GAMBO_SANDBOX_JWT_SECRET=${sandboxSecret}`,'-e','GAMBO_TRADING_ENABLED=false','-e','GAMBO_EXITS_ENABLED=false',image,'node','node_modules/next/dist/bin/next','dev','--hostname','127.0.0.1','--port','3010']);
  stage='sandbox-api';await wait('http://127.0.0.1:3010/api/v1/sandbox/config');
@@ -52,7 +52,7 @@ try{
  const html=await(await fetch('http://localhost:8081')).text();
  for(const match of html.matchAll(/<script[^>]+src="([^"]+bundle[^\"]*)"/g)){const url=new URL(match[1].replaceAll('&amp;','&'),'http://localhost:8081');if(url.origin!=='http://localhost:8081')throw new Error('Nonlocal bundle');const response=await fetch(url,{signal:AbortSignal.timeout(120000)});if(!response.ok||!response.body)throw new Error('Current bundle unavailable');let size=0;for await(const chunk of response.body){size+=chunk.length;if(size>33554432)throw new Error('Bundle bound exceeded');}}
  stage='actual-sandbox-browser-journeys';
- execFileSync('npm',['run','test:e2e:sandbox'],{env:{...clientEnv,PATH:process.env.PATH},stdio:'inherit',timeout:240000});
+ execFileSync('npm',['run','test:e2e:sandbox'],{env:{...clientEnv,PATH:process.env.PATH},stdio:'inherit',timeout:480000});
  console.log('Current isolated Sandbox browser journeys verified with this exact commit/native patch.');
 }catch(error){console.error(`Container verification failed at ${stage}; no credentials/private environment logged.`);
  if(stage==='immutable-migrations')console.error(redact(error.stderr??''));

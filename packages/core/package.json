@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./api": "./src/api.ts",
+    "./chat": "./src/chat.ts",
     "./account": "./src/account.ts",
     "./catalog-entities": "./src/catalog-entities.ts",
     "./exits": "./src/exits.ts",

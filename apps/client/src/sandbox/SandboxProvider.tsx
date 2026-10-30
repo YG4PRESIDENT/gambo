@@ -18,13 +18,13 @@ const localSessionSchema = z.object({ privateKey: z.string().regex(/^0x[0-9a-f]{
 }).strict();
 type LocalSession = z.infer<typeof localSessionSchema>;
 type ContextValue = { enabled: boolean; ready: boolean; authenticated: boolean; account: SandboxAccount | null; pending: LocalSession['pending'];
-  source: 'live' | 'practice'; setSource(source: 'live' | 'practice'): void; openLogin(): void; signOut(): Promise<void>; refresh(): Promise<void>;
-  quote(request: SandboxQuoteRequest): Promise<{ quote: SandboxQuote; matchesPreview: boolean }>; execute(quote: SandboxQuote): Promise<SandboxReceipt>;
+  source: 'live' | 'practice'; setSource(source: 'live' | 'practice'): void; openLogin(): void; connectPractice(): Promise<void>; signOut(): Promise<void>; refresh(): Promise<void>;
+  quote(request: SandboxQuoteRequest): Promise<{ quote: SandboxQuote; matchesPreview: boolean }>; execute(quote: SandboxQuote, options?: { simulateLostAcknowledgement: true }): Promise<SandboxReceipt>;
   cancelPending(): Promise<void>; request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T>;
   streamRoom(id: string, signal: AbortSignal, onRoom: (room: SquadRoom) => void): Promise<void>; error: string };
 const enabled = clientSandboxMode(process.env.EXPO_PUBLIC_EXECUTION_ENV, process.env.EXPO_PUBLIC_SANDBOX_EXECUTION_MODE);
 const unavailable = async (): Promise<never> => { throw new Error('The sandbox is not active.'); };
-const Context = createContext<ContextValue>({ enabled, ready: false, authenticated: false, account: null, pending: null, source: 'live', setSource() {}, openLogin() {}, signOut: unavailable, refresh: unavailable, quote: unavailable, execute: unavailable, cancelPending: unavailable, request: unavailable, streamRoom: unavailable, error: '' });
+const Context = createContext<ContextValue>({ enabled, ready: false, authenticated: false, account: null, pending: null, source: 'live', setSource() {}, openLogin() {}, connectPractice: unavailable, signOut: unavailable, refresh: unavailable, quote: unavailable, execute: unavailable, cancelPending: unavailable, request: unavailable, streamRoom: unavailable, error: '' });
 export const useSandbox = () => useContext(Context);
 export function SandboxProvider({ children }: { children: ReactNode }) {
   const session = useRef<LocalSession>({});
@@ -88,7 +88,7 @@ export function SandboxProvider({ children }: { children: ReactNode }) {
     const value = await apiV1Request<{ quote: unknown; matchesPreview: boolean }>('/api/v1/sandbox/quote', { token: session.current.token, body: request });
     return { quote: sandboxQuoteSchema.parse(value.quote), matchesPreview: value.matchesPreview };
   }
-  async function execute(raw: SandboxQuote) {
+  async function execute(raw: SandboxQuote, options?: { simulateLostAcknowledgement: true }) {
     if (executing.current || session.current.pending) throw new Error('Check your original order first.');
     executing.current = true;
     const quote = sandboxQuoteSchema.parse(raw), token = session.current.token;
@@ -104,6 +104,7 @@ export function SandboxProvider({ children }: { children: ReactNode }) {
       if (session.current.token !== token) throw new Error('Account changed. Check your original order.');
       await save({ pending: { id: quote.id, phase: 'submitting' } }); setPending({ id: quote.id, phase: 'submitting' });
       const result = await apiV1Request<{ account: unknown; receipt: unknown }>('/api/v1/sandbox/execute', { token, body: { quoteId: quote.id, signature } });
+      if (__DEV__ && enabled && options?.simulateLostAcknowledgement) throw new Error('Simulated lost acknowledgement. The original reference is retained; refresh status, never buy again.');
       if (session.current.token !== token) throw new Error('Account changed.');
       const next = sandboxAccountSchema.parse(result.account), receipt = sandboxReceiptSchema.parse(result.receipt);
       if (next.owner.toLowerCase() !== quote.owner.toLowerCase() || receipt.id !== quote.id || !next.receipts.some((item) => item.id === receipt.id)) throw new Error('Check the original receipt.');
@@ -111,7 +112,7 @@ export function SandboxProvider({ children }: { children: ReactNode }) {
     } finally { executing.current = false; }
   }
   async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-    if (!/^[a-zA-Z0-9/-]+$/.test(path) || path.includes('..')) throw new Error('Invalid sandbox action.');
+    if (!/^[a-zA-Z0-9/?=&%_.-]+$/.test(path) || path.includes('..')) throw new Error('Invalid sandbox action.');
     const token = session.current.token;
     if (path === 'fuel' && body && typeof body === 'object' && 'id' in body) {
       const { id, ...input } = body;
@@ -160,6 +161,7 @@ export function SandboxProvider({ children }: { children: ReactNode }) {
   const value: ContextValue = { enabled, ready, authenticated: !!account, account, pending, source, error,
     setSource(next) { changeSource(next); void save({ source: next }).catch(() => setError('Could not save market preference.')); },
     openLogin() { setError(''); setLoginVisible(true); }, async signOut() { if (session.current.pending) throw new Error('Check the pending order first.'); await save({ token: undefined }); setAccount(null); },
+    async connectPractice() { if (!enabled || !__DEV__) throw new Error('Local Sandbox only.'); if (session.current.token) return; await signIn(); if (!session.current.token) throw new Error('Practice sign-in was not confirmed.'); },
     quote, execute, refresh, cancelPending, request, streamRoom };
   return <Context.Provider value={value}>{children}
     <Modal visible={enabled && loginVisible} transparent animationType="none" onRequestClose={() => { if (!busy) setLoginVisible(false); }}>

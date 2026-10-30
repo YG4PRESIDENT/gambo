@@ -138,7 +138,7 @@ async function main() {
     sql(`BEGIN;\n${source}\nINSERT INTO gambo_local_migrations(name,sha256) VALUES ('${name}','${hash}');\nCOMMIT;`); migrationCount++;
   }
   console.log(`Applied/verified ${migrationCount} migrations on LOCAL gambo_local (127.0.0.1:${ports.database}). No hosted migrations.`);
-  if (sandboxMode) sql(readFileSync(join(root, 'tools/sandbox-schema.sql'), 'utf8'));
+  if (sandboxMode) for (const file of ['sandbox-schema.sql', 'sandbox-debug-schema.sql']) sql(readFileSync(join(root, 'tools', file), 'utf8'));
   if (process.argv.includes('--migrate-only')) {
     command(join(pg, 'pg_ctl'), ['-D', data, '-m', 'fast', '-w', 'stop']);
     console.log('Local database checks complete; data preserved and temporary server stopped.'); return;
@@ -189,7 +189,7 @@ async function main() {
     if (localConfiguration[key] !== undefined) clientConfiguration[key] = localConfiguration[key];
     if (process.env[key] !== undefined) clientConfiguration[key] = process.env[key];
   }
-  Object.assign(clientEnv, clientConfiguration, { NODE_OPTIONS: '--max-old-space-size=1024', EXPO_NO_TELEMETRY: '1', BROWSER: 'none',
+  Object.assign(clientEnv, clientConfiguration, { NODE_OPTIONS: '--max-old-space-size=1024', EXPO_NO_TELEMETRY: '1', EXPO_NO_DOTENV: '1', BROWSER: 'none',
     // Use platform defaults: Android emulator 10.0.2.2; web/iOS simulator 127.0.0.1.
     // This loopback profile is not a reachable physical-device HTTPS deployment.
     EXPO_PUBLIC_API_URL: sandboxMode ? '' : (clientConfiguration.EXPO_PUBLIC_API_URL || ''), EXPO_PUBLIC_EXECUTION_ENV: sandboxMode ? 'sandbox' : 'live', EXPO_PUBLIC_SANDBOX_EXECUTION_MODE: String(sandboxMode) });

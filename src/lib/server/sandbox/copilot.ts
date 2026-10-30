@@ -76,6 +76,17 @@ export async function catalogCopilot(text: string, catalog: Pick<MarketCatalog, 
       const extra = matchCatalogTake(clause.trim(), catalog, source);
       result.selections.push(...extra.selections); result.questions.push(...extra.questions);
     }
+  } else if (/lebron/i.test(text) && /points|\bpts?\b/i.test(text)) {
+    for (const clause of text.split(/[,;\n]+|\s+and\s+/i).filter((v) => v.trim())) {
+      if (/lebron/i.test(clause)) {
+        const threshold=/(\d+)\s*\+\s*(?:points|pts?)/i.exec(clause)?.[1];
+        const prop=markets.find((m)=>/lebron.*\d+\+.*points/i.test(m.question)&&m.line===threshold);
+        if (!prop || !threshold || /rebounds|assists|quarter|half|under|rushing/i.test(clause)) result.questions.push('Choose the exact LeBron points threshold and fixture. No statistic or line was substituted.');
+        else result.selections.push(selection(prop,0));
+      } else if (!/^\s*(?:for|put|stake|bet)?\s*\$[\d.]+[.!]?\s*$/i.test(clause)) {
+        const matched=matchCatalogTake(clause,catalog,source);result.selections.push(...matched.selections);result.questions.push(...matched.questions);
+      }
+    }
   } else {
     const matched = matchCatalogTake(text, catalog, source);
     result.selections = matched.selections; result.questions = matched.questions;

@@ -134,7 +134,7 @@ test('Fuel SQL admits one wallet attempt, credits +20 once, preserves analysis i
 });
 
 test('remote migration plan is immutable and named-target/TLS guarded; it does not pretend keys equal deployed history',async()=>{
-  const manifest=await migrationManifest();assert.equal(manifest.length,24);assert.equal(migrationHistoryMatches(manifest,manifest),true);assert.equal(migrationHistoryMatches(manifest,manifest.slice(0,-1)),false);
+  const manifest=await migrationManifest();assert.equal(manifest.length,26);assert.equal(migrationHistoryMatches(manifest,manifest),true);assert.equal(migrationHistoryMatches(manifest,manifest.slice(0,-1)),false);
   const project='abcdefghijklmnopqrst',target={SUPABASE_URL:`https://${project}.supabase.co`,DATABASE_URL:`postgresql://postgres:fixture-password@db.${project}.supabase.co:5432/postgres`};
   const connection=namedDatabaseTarget(target,project,project);assert.equal(connection.PGSSLMODE,'verify-full');assert.equal(connection.PGHOST,`db.${project}.supabase.co`);
   assert.throws(()=>namedDatabaseTarget(target,project,'anotherproject'),/explicit/);assert.throws(()=>namedDatabaseTarget({...target,SUPABASE_URL:'https://different.supabase.co'},project,project),/do not match/);

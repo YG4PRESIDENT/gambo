@@ -1,0 +1,11 @@
+import{readFileSync}from'node:fs';import{resolve,join,dirname}from'node:path';import{fileURLToPath}from'node:url';import{execFileSync}from'node:child_process';import{migrationManifest}from'./lib/migrations.mjs';
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),state=join(root,'.pi/state/solo-local'),pg='/opt/homebrew/opt/postgresql@17/bin';
+if(Number(process.versions.node.split('.')[0])!==24)throw Error('Use Node 24.');
+const manifest=JSON.parse(readFileSync(join(state,'processes.json'),'utf8'));
+if(manifest.root!==root||!execFileSync('ps',['-p',String(manifest.pid),'-o','command='],{encoding:'utf8'}).includes('tools/dev-solo.mjs')||!execFileSync('lsof',['-a','-p',String(manifest.pid),'-d','cwd','-Fn'],{encoding:'utf8'}).split('\n').includes('n'+root))throw Error('Verified owned local supervisor required.');
+const secrets=JSON.parse(readFileSync(join(state,'database.json'),'utf8'));
+function sql(input){try{return execFileSync(join(pg,'psql'),['-X','-q','-t','-A','-v','ON_ERROR_STOP=1','-h',join(state,'socket'),'-p','54327','-U','gambo_local_admin','-d','gambo_local'],{input,encoding:'utf8',env:{...process.env,PGPASSWORD:secrets.adminPassword},stdio:['pipe','pipe','pipe']});}catch(e){let msg=String(e.stderr??'Local SQL failed');for(const v of Object.values(secrets))msg=msg.replaceAll(v,'[redacted]');throw Error(msg);}}
+if(sql('select current_database();').trim()!=='gambo_local'||sql('show data_directory;').trim()!==join(state,'postgres'))throw Error('Only this owned LOCAL gambo_local data directory is authorized.');
+const migrations=await migrationManifest();for(const m of migrations){const old=sql(`select sha256 from gambo_local_migrations where name='${m.name}';`).trim();if(old&&old!==m.sha256)throw Error('Applied immutable migration changed: '+m.name);if(!old)sql(`begin;${m.sql}\ninsert into gambo_local_migrations(name,sha256)values('${m.name}','${m.sha256}');commit;`);}
+if(process.argv.includes('--sandbox'))for(const f of['sandbox-schema.sql','sandbox-debug-schema.sql'])sql(readFileSync(join(root,'tools',f),'utf8'));
+sql("notify pgrst,'reload schema';");console.log(JSON.stringify({target:'gambo_local',scope:'local-only',migrations:migrations.length,verified:true,dataPreserved:true,hostedSql:false}));

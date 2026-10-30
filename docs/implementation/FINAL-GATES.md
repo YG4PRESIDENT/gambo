@@ -1,5 +1,7 @@
 # Four-gate implementation after `7688c3f`
 
+**Checkpoint through `146258a`.** [The subsequent local dashboard/chat pass](LOCAL-VERIFICATION-CHAT.md) supersedes the stopped-stack / pending-local-apply statements below. The founder now gives standing authorization for all local migrations, and all 26 are applied/verified locally; always leave localhost:8081 and /debug running. Original build receipts remain historical evidence for their exact source.
+
 Current source authority for the founder-requested informational references, live Squad exposure, personal wallet provisioning/accounting, and health separation. This supersedes the corresponding unfinished-source statements in [the preceding checkpoint](OPEN-WEIGHTS-CUTOVER.md), not its historical build evidence or provider restrictions.
 
 ## 1. Informational Kalshi benchmark
