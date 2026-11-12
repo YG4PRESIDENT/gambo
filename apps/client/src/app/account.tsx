@@ -3,7 +3,7 @@ import * as Crypto from 'expo-crypto';
 import { walletLinkChallengeSchema, type WalletLinkChallenge } from '@gambo/core/account';
 import { apiV1Request } from '../api';
 import { Button, ScrollView, Text } from 'react-native';
-import { Link } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useGamboWallet } from '../wallet/useGamboWallet';
 import { useAccountBootstrap } from '../features/account/useAccountBootstrap';
@@ -18,6 +18,7 @@ export default function AccountScreen() { return useSandbox().enabled ? <Sandbox
 function LiveAccountScreen() {
   const wallet = useGamboWallet();
   const account = useAccountBootstrap(wallet);
+  const router = useRouter();
   const slip = useSlip();
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -144,11 +145,11 @@ function LiveAccountScreen() {
     <Text>Changing accounts does not transfer a previously owned draft. Owner conflicts keep the local revision intact and require resolving with the original account.</Text>
     {slip.pending || slip.terminal ? <OperationRecoveryPanel wallet={wallet} account={account} disabled={busy} /> : null}
     <Text style={{ fontSize: 19, fontWeight: '600' }}>Money</Text>
-    <Text>Spendable balance: not verified. No balance is inferred from login or a funding modal.</Text>
-    <Button title="Add money — verified provider route required" disabled onPress={() => undefined} />
-    <Button title="Withdraw — supported payout route required" disabled onPress={() => undefined} />
-    <Link href="/money">Read funding / withdrawal prerequisites and status</Link>
-    <Text>Funding stays unavailable until a server-owned destination, supported conversion into this personal Deposit Wallet and a money-out route are proven. External-wallet transfer is not bank/card payout.</Text>
+    <Text>Spendable balance: read from your personal Deposit Wallet. Login or a funding modal alone never creates a balance.</Text>
+    <Button title="Add money" disabled={!wallet.authenticated || busy} onPress={() => router.push('/money')} />
+    <Button title="Withdraw" disabled={!wallet.authenticated || busy} onPress={() => router.push({ pathname: '/money', params: { kind: 'withdrawal' } })} />
+    <Link href="/money">Review funding, conversion and withdrawal status</Link>
+    <Text>Funding delivers USDC to your personal wallet; conversion to pUSD and withdrawal remain separate reviewed actions.</Text>
     <Text>After signing in or returning from funding, return to Create and request a fresh quote. No signature or trade occurs during account recovery.</Text>
     {message ? <Text accessibilityRole="alert">{message}</Text> : null}
   </ScrollView></SafeAreaView>;

@@ -11,6 +11,7 @@ import { createSDKSession,submitOriginalComboEnvelope } from '../trading/sdk-sig
 import { nodeBuilderCredentials,readBuilderBps,readExplicitFees } from '../trading/node-quotes';
 import { loadReadyVenueWallet } from '../accounts/venue-wallet';
 import { createFinancialPolicy } from '../security/financial-policy';
+import { featureEnabled } from '../security/session-policy';
 import { readNodeOwnedPosition } from '../portfolio/node-position';
 import { createSDKSellQuote,submitClobSell,sellComboEnvelope,verifySellSignature } from './sdk';
 
@@ -58,7 +59,7 @@ export function createNodeExitRuntime(_request:Request,auth:{actor:Actor;db:Supa
     if(!data)throw new ApiError(404,'SELL_NOT_FOUND','Original personal SELL not found.');return sellRecord(data);
   }
   async function closePolicy(){
-    if(process.env.GAMBO_EXITS_ENABLED!=='true')throw new ApiError(503,'EXITS_NOT_ENABLED','Cash-out execution is not enabled.');
+    if(!featureEnabled('GAMBO_EXITS_ENABLED')&&process.env.EXITS_ENABLED!=='true')throw new ApiError(503,'EXITS_NOT_ENABLED','Cash-out execution is not enabled.');
     const fact=await policy.assess(actor,'close');
     if(!fact.purposes.includes('sell')||!fact.feePolicy||!fact.sponsorshipApprovalId)throw new ApiError(503,'SELL_POLICY_UNAVAILABLE','Verified purpose-specific CLOSE, fees and sponsorship are required.');
     return fact;

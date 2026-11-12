@@ -10,6 +10,7 @@ import { positiveUnitsSchema } from '@gambo/core/money';
 import type { Actor } from '../trading/bridge';
 import type { AccountAction, PolicyEvidence } from './action-policy';
 import { assertActionPolicy } from './boundaries';
+import { autoFinancialAssessment, autoSessionPolicyEnabled } from './session-policy';
 
 type JurisdictionEnvironment = Readonly<Record<string,string|undefined>>;
 const ref = z.string().min(1).max(300);
@@ -73,6 +74,9 @@ export function evaluateFinancialAssessment(raw: unknown, ownerId: string, actio
 export function createFinancialPolicy(db: SupabaseClient, options: { env?: JurisdictionEnvironment; now?: () => number } = {}) {
   return {
     async assess(actor: Pick<Actor,'id'>, action: AccountAction): Promise<FinancialAssessment> {
+      if (autoSessionPolicyEnabled(options.env ?? process.env)) {
+        return financialAssessmentSchema.parse(await autoFinancialAssessment(db, actor, action, options.now?.() ?? Date.now()));
+      }
       const {data,error}=await db.from('gambo_financial_assessments').select('owner_id,action,payload,checked_at,expires_at')
         .eq('owner_id',actor.id).eq('action',action).order('checked_at',{ascending:false}).limit(1).maybeSingle();
       if(error || !data) throw new ApiError(503,'ACTION_POLICY_UNAVAILABLE','A current independently verified provider, customer and deployment assessment is required.');

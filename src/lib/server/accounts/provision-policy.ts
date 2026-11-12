@@ -6,6 +6,7 @@ import { addressSchema } from '@gambo/core/signing';
 import { setupAllowanceSchema, setupPhaseSchema, setupApprovalVersionSchema, setupApprovalOperators, type SetupApprovalVersion } from '@gambo/core/wallet-provisioning';
 import { ApiError } from '../api-v1';
 import { jurisdictionConfiguration } from '../security/financial-policy';
+import { autoSessionPolicyEnabled, autoWalletSetupAssessment } from '../security/session-policy';
 import type { Actor } from '../trading/bridge';
 const ref=z.string().min(1).max(300);
 export const walletSetupAssessmentSchema=z.object({id:z.uuid(),ownerId:z.uuid(),ownerDid:z.string().startsWith('did:privy:'),walletId:z.uuid(),ownerEoa:addressSchema,depositWallet:addressSchema,chainId:z.literal(137),route:z.literal('polymarket-global'),country:z.string().regex(/^[A-Z]{2}$/),
@@ -15,6 +16,7 @@ export const walletSetupAssessmentSchema=z.object({id:z.uuid(),ownerId:z.uuid(),
  checkedAt:z.number().int().nonnegative(),expiresAt:z.number().int().nonnegative()}).strict();
 export async function assessWalletSetup(db:SupabaseClient,actor:Actor,account:{id:string;ownerEoa:string;depositWallet:string},phase:z.infer<typeof setupPhaseSchema>,allowanceUnits:string,approvalVersion?:SetupApprovalVersion){
  if(executionEnvironment(process.env)!=='live')throw new ApiError(404,'NOT_FOUND','Use the isolated Sandbox wallet.');
+ if(autoSessionPolicyEnabled(process.env))return walletSetupAssessmentSchema.parse(autoWalletSetupAssessment(actor,account,[phase],allowanceUnits,approvalVersion));
  const r=await db.from('gambo_wallet_setup_assessments').select('id,payload,checked_at,expires_at').eq('owner_id',actor.id).eq('wallet_id',account.id).order('checked_at',{ascending:false}).limit(1).maybeSingle();
  if(r.error||!r.data)throw new ApiError(503,'WALLET_SETUP_ASSESSMENT_REQUIRED','An independent owner/wallet/provider/deployment/sponsorship assessment is required. No deployment or approval was submitted.');
  const fact=walletSetupAssessmentSchema.parse(r.data.payload),now=Date.now(),config=jurisdictionConfiguration();

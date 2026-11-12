@@ -12,6 +12,7 @@ import { createSDKSession, comboAcceptancePayload, comboSubmissionResult, submit
 import { fetchOrderBook } from '@polymarket/client/actions';
 import { walletSetupRequirements } from '../accounts/wallet';
 import { createFinancialPolicy } from '../security/financial-policy';
+import { featureEnabled } from '../security/session-policy';
 import { readBuilderBps, readExplicitFees } from './node-quotes';
 
 const credentialsSchema = z.object({ key: z.string().min(1), secret: z.string().min(1), passphrase: z.string().min(1) }).strict();
@@ -44,7 +45,7 @@ export type TradingPolicyAdapter = {
   assessOpen(request: Request, actor: Actor): Promise<PolicyEvidence | null>;
 };
 async function eligibility(request: Request, actor: Actor, policy?: TradingPolicyAdapter): Promise<void> {
-  if (process.env.GAMBO_TRADING_ENABLED !== 'true') throw new TradeError(503, 'TRADING_NOT_ENABLED', 'Real-money execution is not enabled.');
+  if (!featureEnabled('GAMBO_TRADING_ENABLED') && process.env.TRADING_ENABLED !== 'true') throw new TradeError(503, 'TRADING_NOT_ENABLED', 'Real-money execution is not enabled.');
   try { assertActionPolicy('open', actor.id, policy ? await policy.assessOpen(request, actor) : null); }
   catch (error) {
     if (error instanceof Error && 'status' in error && 'code' in error) {

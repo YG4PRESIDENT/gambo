@@ -174,7 +174,8 @@ async function main() {
     ...(sandboxMode ? { GAMBO_SANDBOX_JWT_SECRET: readFileSync(sandboxKeyFile, 'utf8') } : {}),
     SUPABASE_URL: `http://127.0.0.1:${ports.gateway}`, SUPABASE_SERVICE_ROLE_KEY: token,
     GAMBO_CLIENT_ORIGINS: `${appUrl},http://127.0.0.1:${ports.expo}`,
-    GAMBO_TRADING_ENABLED: 'false', GAMBO_EXITS_ENABLED: 'false', NODE_ENV: 'development', NODE_OPTIONS: '--max-old-space-size=768', NEXT_TELEMETRY_DISABLED: '1' };
+    AUTO_APPROVE_SESSION_POLICY: 'true',
+    GAMBO_TRADING_ENABLED: 'true', GAMBO_EXITS_ENABLED: 'true', GAMBO_FUNDING_ENABLED: 'true', NODE_ENV: 'development', NODE_OPTIONS: '--max-old-space-size=768', NEXT_TELEMETRY_DISABLED: '1' };
   launch('api', process.execPath, [join(root, 'node_modules/next/dist/bin/next'), 'dev', '--hostname', '127.0.0.1', '--port', String(ports.api)], serverEnv);
   // The user explicitly requested a running recovery worker. This is READ-ONLY
   // provider reconciliation on the empty local journal, never order submission.

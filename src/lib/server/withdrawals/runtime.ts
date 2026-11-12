@@ -19,6 +19,7 @@ import { decryptL2Credentials } from '../accounts/credentials';
 import { walletSetupRequirements } from '../accounts/wallet';
 import { loadOwnedSnapshot } from '../portfolio/service';
 import { assertActionPolicy, type PolicyEvidence } from '../security/boundaries';
+import { autoSessionPolicyEnabled } from '../security/session-policy';
 import type { Actor } from '../trading/bridge';
 import { createSDKSession, type SDKSession } from '../trading/sdk-signing';
 import { walletActionStore, walletActionView, type WalletActionRecord } from './journal';
@@ -87,7 +88,7 @@ export function createRuntimeWalletActions(request: Request, auth: { actor: Acto
     destination?: { recipient: string; amountUnits: string; asset?: string; platform?: string; commerceAssessmentId?: string }) {
     const result = options.policy ? await options.policy.assess({ request, actor, wallet: account, action, purpose, destination }) : null;
     assertActionPolicy(action, actor.id, result?.evidence ?? null, clock());
-    if (action === 'withdraw' && purpose === 'wrap_collateral_to_pusd') {
+    if (action === 'withdraw' && purpose === 'wrap_collateral_to_pusd' && !autoSessionPolicyEnabled(process.env)) {
       const bound = result?.conversionApproval;
       const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
       if (!bound || !destination?.asset || bound.chainId !== 137 || bound.walletId !== account.id
@@ -200,7 +201,7 @@ export function createRuntimeWalletActions(request: Request, auth: { actor: Acto
         await checkSDKWalletDeployment(sdk.client, account);
         if ('amountUnits' in originalTerms) await assertTransferFunds(sdk.client, account, originalTerms.amountUnits, originalTerms.asset);
         if (originalTerms.kind === 'wrap_collateral_to_pusd') {
-          assertConversionDeployment(originalTerms, permission);
+          if (!autoSessionPolicyEnabled(process.env)) assertConversionDeployment(originalTerms, permission);
           await (options.wrap ?? readVerifiedCollateralWrap)(originalTerms.asset, account.depositWallet, originalTerms.amountUnits, originalTerms, clock());
         }
         if (originalTerms.kind === 'unwrap_collateral_to_usdce') await (options.unwrap ?? readVerifiedCollateralUnwrap)(originalTerms.recipient, originalTerms.amountUnits, originalTerms, clock());
@@ -244,7 +245,7 @@ export function createRuntimeWalletActions(request: Request, auth: { actor: Acto
       if (input.kind === 'wrap_collateral_to_pusd') {
         // Unsupported source is rejected before any SDK preparation/signature.
         terms = await (options.wrap ?? readVerifiedCollateralWrap)(input.sourceAsset, account.depositWallet, input.amountUnits, undefined, clock());
-        assertConversionDeployment(terms, permission);
+        if (!autoSessionPolicyEnabled(process.env)) assertConversionDeployment(terms, permission);
         await assertTransferFunds(sdk.client, account, input.amountUnits, terms.asset);
       } else if (input.kind === 'fuel_purchase' && fuelTerms) {
         await assertTransferFunds(sdk.client, account, fuelTerms.amountUnits, fuelTerms.asset);

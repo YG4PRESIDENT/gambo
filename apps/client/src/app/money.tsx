@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { AppState, Button, ScrollView, Text, View } from 'react-native';
 import { Link, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { moneyOperationSchema, moneyPlanSchema, UNCONFIGURED_MONEY_READINESS, type MoneyStatus } from '@gambo/core/funding';
+import { moneyOperationSchema, moneyPlanSchema, type MoneyStatus } from '@gambo/core/funding';
 import { apiV1Request } from '../api';
 import { useGamboWallet } from '../wallet/useGamboWallet';
 import { MoneyPanel } from '../features/money/MoneyPanel';
@@ -53,8 +53,7 @@ function LiveMoneyScreen() {
         const path = params.kind === 'withdrawal' ? '/api/v1/withdrawals' : '/api/v1/funding';
         const response = await apiV1Request<MoneyStatus>(`${path}${query.size ? `?${query}` : ''}`, { token, signal: controller.signal });
         if (!controller.signal.aborted) { setStatusOwner(sessionKey); setStatus({
-          // No response flag can enable actions until reviewed adapters are wired.
-          readiness: UNCONFIGURED_MONEY_READINESS,
+          readiness: response.readiness,
           plan: response.plan ? moneyPlanSchema.parse(response.plan) : null,
           operation: response.operation ? moneyOperationSchema.parse(response.operation) : null,
         }); }

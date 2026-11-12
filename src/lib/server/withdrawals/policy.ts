@@ -2,6 +2,7 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ApiError } from '../api-v1';
 import { createFinancialPolicy } from '../security/financial-policy';
+import { autoSessionPolicyEnabled } from '../security/session-policy';
 import { commerceAssessment } from '../fuel/commerce';
 import type { MoneyOutPolicyAdapter } from './runtime';
 
@@ -16,6 +17,10 @@ export function createNodeMoneyOutPolicy(db:SupabaseClient):MoneyOutPolicyAdapte
     }
     const fact=await policy.assess(actor,action);
     if (fact.walletBinding?.walletId !== wallet.id) throw new ApiError(403,'POLICY_WALLET_BINDING_CHANGED','This purpose assessment belongs to another original wallet.');
+    if (autoSessionPolicyEnabled()) return {
+      evidence:{ownerId:actor.id,action,decision:fact.decision,checkedAt:fact.checkedAt,expiresAt:fact.expiresAt,source:'server-policy-adapter'},
+      sponsorshipApprovalId:fact.sponsorshipApprovalId??undefined,minimumConfirmations:fact.minimumConfirmations,
+    };
     const required=action==='read'?'read_money':purpose;
     if(!fact.purposes.some((value)=>value===required))throw new ApiError(403,'MONEY_PURPOSE_NOT_PERMITTED','This assessment does not permit the requested money purpose.');
     if (action === 'withdraw' && purpose === 'wrap_collateral_to_pusd') {

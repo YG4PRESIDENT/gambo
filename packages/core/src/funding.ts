@@ -90,8 +90,12 @@ export const moneyOperationSchema = z.object({
   }
 });
 export type MoneyOperation = z.infer<typeof moneyOperationSchema>;
-export type MoneyReadiness = { enabled: false; blockers: readonly string[] };
+export type MoneyReadiness = { enabled: boolean; blockers: readonly string[] };
 export type MoneyStatus = { readiness: MoneyReadiness; plan: MoneyPlan | null; operation: MoneyOperation | null };
+export const AUTO_POLICY_MONEY_READINESS: MoneyReadiness = {
+  enabled: true,
+  blockers: [],
+};
 export const UNCONFIGURED_MONEY_READINESS: MoneyReadiness = {
   enabled: false,
   blockers: [

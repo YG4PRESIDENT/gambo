@@ -27,7 +27,7 @@ export class ApiV1Error extends Error {
 
 /** Only v1 envelopes; legacy catalog/signing helpers deliberately retain their wire format. */
 export async function apiV1Request<T>(path: string, options: { token?: string | null; body?: unknown; signal?: AbortSignal; method?: 'GET' | 'POST' | 'PUT' | 'DELETE' } = {}): Promise<T> {
-  if (!/^\/api\/v1\/[a-zA-Z0-9/?=&%_.-]+$/.test(path) || path.includes('..')) throw new Error('Invalid v1 API path');
+  if (!/^\/api\/(?:v1\/[a-zA-Z0-9/?=&%_.-]+|local\/live-canary)$/.test(path) || path.includes('..')) throw new Error('Invalid v1 API path');
   // Preserve draft-update compatibility; explicit methods support owner-only share revocation.
   const method = options.method ?? (options.body === undefined ? 'GET' : /^\/api\/v1\/drafts\/[\da-f-]{36}$/i.test(path) ? 'PUT' : 'POST');
   if (method === 'GET' && options.body !== undefined) throw new Error('GET cannot carry an action body');
