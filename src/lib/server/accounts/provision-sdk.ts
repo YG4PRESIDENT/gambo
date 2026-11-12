@@ -7,7 +7,7 @@ import { RelayerExecuteResponseSchema } from '@polymarket/bindings/relayer';
 import { createPublicClient as createChainClient, http, keccak256, erc20Abi, erc1155Abi, verifyTypedData, decodeFunctionData, decodeEventLog, parseAbi, BaseError, ExecutionRevertedError, type TypedData } from 'viem';
 import { polygon } from 'viem/chains';
 import { z } from '@gambo/core/validation';
-import { SETUP_CONTRACTS, setupApprovalCalls, validateProvisioningChallenge, clobCredentialTypedData, type ProvisioningChallenge, type ProvisioningReview } from '@gambo/core/wallet-provisioning';
+import { SETUP_CONTRACTS, setupApprovalCalls, validateProvisioningChallenge, clobCredentialTypedData, type ProvisioningChallenge, type ProvisioningReview, type SetupApprovalVersion } from '@gambo/core/wallet-provisioning';
 import { walletBatchSchema } from '@gambo/core/wallet-actions';
 import { deriveDepositWalletCandidates, prepareSDKL2CredentialAuth } from './sdk-setup';
 import { nodeBuilderCredentials } from '../trading/node-quotes';
@@ -74,9 +74,9 @@ export async function probeSetupDeployment(account:SetupAccount):Promise<SetupCh
  if((await rpc.getBlock({blockNumber:block.number})).hash!==block.hash)throw new Error('Deployment proof block changed.');
  return {chainId:137,wallet:account.depositWallet.toLowerCase(),finalized:true,blockNumber:block.number.toString(),blockHash:block.hash,deployed:true,codeHash:keccak256(code)};
 }
-export async function probeSetupApprovals(account:SetupAccount,cap:string):Promise<SetupChainProof|null>{
+export async function probeSetupApprovals(account:SetupAccount,cap:string,version?:SetupApprovalVersion):Promise<SetupChainProof|null>{
  const proof=await probeSetupDeployment(account);if(!proof)return null;const rpc=chain(),blockNumber=BigInt(proof.blockNumber);
- const calls=setupApprovalCalls(cap);
+ const calls=setupApprovalCalls(cap,version);
  // Decode our LOCAL call descriptors, not arbitrary response/server/client calldata.
  for(const call of calls){
   if(call.target===SETUP_CONTRACTS.collateral.toLowerCase()){
@@ -165,6 +165,7 @@ export async function setupCredentials(challenge:ProvisioningChallenge,signature
 export async function refreshSetupBalanceAllowance(account:SetupAccount,credentials:VenueCredentials){
  const session=await createSDKSession(account.ownerEoa,account.depositWallet,credentials,nodeBuilderCredentials(),{readOnly:true});
  // Pinned 0.14.0 exposes the cache refresh as this low-level action.
+ // The action performs /balance-allowance/update then /balance-allowance.
  await updateBalanceAllowance(session.client,{assetType:AssetType.COLLATERAL});
  return {l2Authenticated:true as const,balanceAllowanceRefreshed:true as const};
 }

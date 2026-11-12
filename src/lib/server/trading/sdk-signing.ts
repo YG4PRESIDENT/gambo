@@ -5,6 +5,17 @@ import { concatHex, hashStruct, stringToHex, toHex, verifyTypedData, type TypedD
 import { z } from '@gambo/core/validation';
 import { ORDER_TYPE, orderTypedDataSchema, signatureSchema, type OrderTypedData } from '@gambo/core/signing';
 import { sellTypedDataSchema, type SellTypedData } from '@gambo/core/sell-signing';
+import { protocolExchange, tradingIdMatchesProtocol, type MarketProtocolVersion } from '@gambo/core/markets';
+
+export type OrderProtocolBinding = { version: MarketProtocolVersion; negRisk: boolean };
+/** Bind the SDK's selected exchange/domain AND ID namespace to authoritative market evidence. */
+export function assertOrderProtocol(data: OrderTypedData | SellTypedData, assetId: string, protocol: OrderProtocolBinding): void {
+  const expected = protocolExchange(protocol.version, protocol.negRisk);
+  if (!tradingIdMatchesProtocol(assetId, protocol.version) || data.message.contents.tokenId !== assetId
+    || data.domain.version !== expected.domainVersion || data.domain.verifyingContract.toLowerCase() !== expected.exchange) {
+    throw new Error('Signed asset/exchange differs from authoritative market protocol');
+  }
+}
 
 type PrepareLimitOrderRequest = Parameters<typeof prepareLimitOrder>[1];
 type PrepareMarketOrderRequest = Parameters<typeof prepareMarketOrder>[1];
@@ -18,8 +29,8 @@ export type VenueCredentials = { key: string; secret: string; passphrase: string
 export type SDKClient = SecureClient;
 export type SDKSession = { client: SDKClient; captured: () => OrderTypedData | null; sellCaptured?: () => SellTypedData | null };
 export type VenuePlan =
-  | { route: 'clob'; kind: 'limit'; request: PrepareLimitOrderRequest }
-  | { route: 'clob'; kind: 'market'; request: PrepareMarketOrderRequest }
+  | { route: 'clob'; kind: 'limit'; request: PrepareLimitOrderRequest; protocol?: OrderProtocolBinding }
+  | { route: 'clob'; kind: 'market'; request: PrepareMarketOrderRequest; protocol?: OrderProtocolBinding }
   | { route: 'combo'; quote: ComboQuote };
 export type PreparedOrder = { typedData: OrderTypedData; orderType: string; expiration: number; postOnly: boolean; route: 'clob' | 'combo'; rfqId?: string; quoteId?: string };
 const jsonSafe = (value: unknown) => JSON.parse(JSON.stringify(value, (_key, v) => typeof v === 'bigint' ? v.toString() : v));
@@ -86,14 +97,18 @@ export async function prepareSDKOrder(session: SDKSession, plan: VenuePlan): Pro
     const workflow = plan.kind === 'limit' ? await prepareLimitOrder(session.client, plan.request) : await prepareMarketOrder(session.client, plan.request);
     const step = await workflow.next();
     if (step.done || step.value.kind !== 'signOrder') throw new Error('Unexpected SDK signing workflow');
-    const typedData = orderTypedDataSchema.parse(jsonSafe(step.value.payload));
-    await workflow.return(undefined as never);
+    let typedData: OrderTypedData;
+    try {
+      typedData = orderTypedDataSchema.parse(jsonSafe(step.value.payload));
+      if (plan.protocol) assertOrderProtocol(typedData, plan.request.assetId ?? plan.request.tokenId!, plan.protocol);
+    } finally { await workflow.return(undefined as never); }
     const orderType = plan.kind === 'limit' ? (plan.request.expiration ? OrderType.GTD : OrderType.GTC) : (plan.request.orderType ?? OrderType.FOK);
     return { typedData, orderType, expiration: plan.kind === 'limit' ? plan.request.expiration ?? 0 : 0, postOnly: plan.kind === 'limit' && plan.request.postOnly === true, route: 'clob' };
   }
   // SDK Combo acceptance has no public prepare-only method. The restricted signer
   // captures its SDK-generated payload and deliberately stops before the POST.
   if (plan.quote.direction !== OrderSide.BUY) throw new Error('Only reviewed BUY acceptance is supported');
+  if (!tradingIdMatchesProtocol(plan.quote.positionId,'v2') || BigInt(plan.quote.positionId)>>248n !== 3n) throw new Error('An actual combinatorial V2 position is required for Combo acceptance');
   if (comboPreparations.has(session)) throw new Error('Concurrent Combo preparation on one SDK session is not allowed');
   comboPreparations.add(session);
   session.captured(); // discard any previous capture; never reuse another quote's bytes
@@ -101,6 +116,7 @@ export async function prepareSDKOrder(session: SDKSession, plan: VenuePlan): Pro
     try { await session.client.acceptComboQuote(plan.quote); } catch {
       const typedData = session.captured();
       if (!typedData) throw new Error('Combo preparation failed before the signing handoff');
+      assertOrderProtocol(typedData, plan.quote.positionId, { version: 'v2', negRisk: false });
       return { typedData, orderType: 'RFQ', expiration: 0, postOnly: false, route: 'combo', rfqId: plan.quote.rfqId, quoteId: plan.quote.quoteId };
     }
     throw new Error('SDK unexpectedly accepted without a client signature');

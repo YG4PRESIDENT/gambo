@@ -121,7 +121,7 @@ export function createNodeQuotePorts(db:SupabaseClient,options:{
               if(!events.has(leg.eventId))events.set(leg.eventId,await loadEvent(leg.eventId));
               const event=events.get(leg.eventId),market=event?.markets.find((row)=>row.id===leg.marketId),outcome=market?.outcomes.find((row)=>row.index===leg.outcomeIndex);
               if(!event||event.id!==leg.eventId||!isPhaseOneCompetition(event.competition)||!market||market.eventId!==event.id
-                ||!market.rules||market.clobStatus!=='open'||market.comboStatus!=='enabled'||!outcome?.comboPositionId){
+                ||market.protocolVersion!=='v2'||!market.rules||market.clobStatus!=='open'||market.comboStatus!=='enabled'||!outcome?.comboPositionId){
                 throw new ApiError(409,'COMBO_LEGS_UNAVAILABLE','Every exact original outcome must be Combo-enabled; nothing was substituted.');
               }
               legs.push({leg,label:`${event.title} · ${market.question} · ${outcome.label}`,competition:event.competition.toUpperCase() as ComboUnderlyingLeg['competition'],

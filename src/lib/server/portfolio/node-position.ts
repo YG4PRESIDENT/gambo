@@ -5,6 +5,7 @@ import { fetchTokenReferences } from '@polymarket/client/actions';
 import { production, type SecureClient } from '@polymarket/client';
 import { ownedPositionSchema, type OwnedPosition } from '@gambo/core/portfolio';
 import { positiveUnitsSchema } from '@gambo/core/money';
+import { tradingIdMatchesProtocol } from '@gambo/core/markets';
 import { walletSetupRequirements } from '../accounts/wallet';
 import type { WalletAccount } from '../trading/bridge';
 import { ApiError } from '../api-v1';
@@ -19,7 +20,9 @@ export async function readNodeOwnedPosition(wallet:WalletAccount,key:string,clie
   const id=positiveUnitsSchema.parse(match[2]);
   const rows=await fetchTokenReferences(client,{assetIds:[id]},{retries:0,timeout:8000});
   if(rows.length!==1||rows[0]!.assetId!==id||(rows[0]!.module==='combo')!==(match[1]==='combo'))throw new ApiError(409,'POSITION_METADATA_UNAVAILABLE','The exact position metadata is unavailable.');
-  const ref=rows[0]!,orders=await client.listOpenOrders({}, {retries:0,timeout:8000}).firstPage();
+  const ref=rows[0]!;
+  if(!tradingIdMatchesProtocol(id,ref.module==='v1_ctf'?'v1':'v2'))throw new ApiError(409,'POSITION_PROTOCOL_MISMATCH','Position namespace and authoritative module do not reconcile.');
+  const orders=await client.listOpenOrders({}, {retries:0,timeout:8000}).firstPage();
   if(orders.items.length||orders.hasMore||orders.limitReached)throw new ApiError(409,'OPEN_ORDERS_REQUIRE_RECONCILIATION','Reconcile existing open orders before cash-out. No order was canceled.');
   const rpc=(production as unknown as {rpc:string}).rpc;
   if(new URL(rpc).protocol!=='https:')throw new Error('Pinned Polygon RPC required');

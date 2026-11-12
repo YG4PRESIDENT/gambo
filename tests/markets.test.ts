@@ -6,12 +6,12 @@ import { rawEvent } from './fixtures';
 
 const context = { competition: 'nfl', seriesId: '12185' } as const;
 
-test('normalizes exact provider outcomes and keeps CLOB and Combo IDs distinct', () => {
+test('normalizes legacy CTF outcomes without authorizing V2 Combo IDs from a secondary field', () => {
   const event = rawEvent();
   const result = normalizeGammaEvent({ ...event, markets: [{ ...event.markets[0], positionIds: ['999111', '999222'], comboStatus: 'enabled' }] }, context)!;
-  assert.equal(result.markets[0]?.outcomes[0]?.clobTokenId, '123456');
-  assert.equal(result.markets[0]?.outcomes[0]?.comboPositionId, '999111');
-  assert.equal(result.markets[0]?.comboStatus, 'enabled');
+  assert.equal(result.markets[0]?.outcomes[0]?.clobTokenId, '1099511751232');
+  assert.equal(result.markets[0]?.outcomes[0]?.comboPositionId, null);
+  assert.equal(result.markets[0]?.comboStatus, 'unknown');
   assert.equal(result.markets[0]?.rules, 'Including overtime.');
   assert.equal(result.markets[0]?.outcomes[0]?.referencePrice, '0.6');
 });
@@ -33,13 +33,13 @@ test('accepts live events, spreads, totals, and interception props without subst
 test('keeps both YES and NO outcomes and marks missing quotes/paused markets honestly', () => {
   const base = rawEvent();
   const result = normalizeGammaEvent({ ...base, startTime: null, markets: [{ ...base.markets[0], acceptingOrders: false,
-    outcomes: '["Yes","No"]', outcomePrices: '["NaN","0.4"]', clobTokenIds: 'not-json', comboStatus: 'enabled' }] }, context)!;
+    outcomes: '["Yes","No"]', outcomePrices: '["NaN","0.4"]', comboStatus: 'enabled' }] }, context)!;
   assert.equal(result.startsAt, null);
   assert.equal(result.markets[0]?.clobStatus, 'paused');
   assert.equal(result.markets[0]?.comboStatus, 'unknown');
   assert.deepEqual(result.markets[0]?.outcomes.map((outcome) => outcome.label), ['Yes', 'No']);
   assert.equal(result.markets[0]?.outcomes[0]?.referencePrice, null);
-  assert.ok(result.markets[0]?.outcomes.every((outcome) => outcome.clobTokenId === null && outcome.comboPositionId === null));
+  assert.equal(result.markets[0]?.outcomes[0]?.clobTokenId, '1099511751232');
 });
 
 test('fails closed on wrong/missing league membership instead of trusting a slug or caller label', () => {
@@ -53,10 +53,8 @@ test('fails closed on wrong/missing league membership instead of trusting a slug
 test('invalid/misaligned token IDs never become executable identifiers or Combo eligibility', () => {
   const base = rawEvent();
   const result = normalizeGammaEvent({ ...base, markets: [{ ...base.markets[0], clobTokenIds: '["123456"]',
-    positionIds: ['123456', '123456'], comboStatus: 'enabled' }] }, context)!;
-  assert.equal(result.markets[0]?.clobStatus, 'paused');
-  assert.equal(result.markets[0]?.comboStatus, 'unknown');
-  assert.ok(result.markets[0]?.outcomes.every((outcome) => outcome.clobTokenId === null && outcome.comboPositionId === null));
+    positionIds: ['123456', '123456'], comboStatus: 'enabled' }] }, context);
+  assert.equal(result, null);
 });
 
 test('closed or malformed markets are omitted without dropping valid neighbors', () => {
@@ -71,7 +69,7 @@ test('legacy projection remains a read/share compatibility path, not the canonic
   const event = normalizeGammaEvent(rawEvent(), context)!;
   const game = legacyGame(event)!;
   assert.equal(game.picks[0]?.label, 'Broncos');
-  assert.equal(game.picks[1]?.tokenId, '654321');
+  assert.equal(game.picks[1]?.tokenId, '1099512282097');
   assert.equal(game.league, 'nfl');
   assert.equal(legacyGame({ ...event, competition: 'epl' }), null);
 });

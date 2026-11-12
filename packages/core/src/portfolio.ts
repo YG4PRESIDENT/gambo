@@ -4,7 +4,7 @@ import { unitsSchema, positiveUnitsSchema } from './money';
 export const walletAddressSchema = z.string().regex(/^0x[\da-fA-F]{40}$/)
   .refine((value) => !/^0x0{40}$/i.test(value), 'A personal wallet is required');
 export const positionAssetSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('clob'), tokenId: positiveUnitsSchema, conditionId: z.string().regex(/^0x[\da-fA-F]{64}$/) }).strict(),
+  z.object({ kind: z.literal('clob'), tokenId: positiveUnitsSchema, conditionId: z.string().regex(/^0x(?:[\da-fA-F]{62}|[\da-fA-F]{64})$/) }).strict(),
   z.object({ kind: z.literal('combo'), positionId: positiveUnitsSchema }).strict(),
 ]);
 export type PositionAsset = z.infer<typeof positionAssetSchema>;

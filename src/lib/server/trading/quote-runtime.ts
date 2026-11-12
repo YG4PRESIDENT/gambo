@@ -79,7 +79,7 @@ export function createSDKSingleQuoteDependencies(session: SDKSession, ports: {
         return unavailable('SINGLE_FEE_EVIDENCE_MISMATCH', 'Verified fees differ from venue metadata.');
       }
       return { assetId: book.assetId, conditionId: book.conditionId, hash: book.hash, asks: book.asks,
-        tickSize: String(book.tickSize), minOrderSize: book.minOrderSize, ...evidence };
+        tickSize: String(book.tickSize), minOrderSize: book.minOrderSize, negRisk: market.negRisk, ...evidence };
     },
   };
 }

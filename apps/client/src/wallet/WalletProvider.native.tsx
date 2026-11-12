@@ -11,7 +11,7 @@ import { requestWalletActionSignature } from '@gambo/core/wallet-actions';
 import { requestProvisioningSignature } from '@gambo/core/wallet-provisioning';
 import { AdapterProvider, resolveOwnedFundingPlan, type WalletAdapter, type FundingAdapter, type FundingPlanResolver } from './context';
 
-function NativeBridge({ children, resolveFundingPlan }: { children: ReactNode; resolveFundingPlan?: FundingPlanResolver }) {
+function NativeBridge({ children, resolveFundingPlan, existingOnly = false }: { children: ReactNode; resolveFundingPlan?: FundingPlanResolver; existingOnly?: boolean }) {
   const privy = usePrivy();
   const oauth = useLoginWithOAuth();
   const { wallets, create } = useEmbeddedEthereumWallet();
@@ -42,6 +42,7 @@ function NativeBridge({ children, resolveFundingPlan }: { children: ReactNode; r
     signerStatus: !privy.isReady ? 'initializing' : !privy.user ? 'signed-out' : !embedded ? 'wallet-missing' : recoveryRequired === identity ? 'recovery-required' : connected === identity ? 'connected' : 'connection-required',
     async ensurePersonalWallet() { await providerForOwner(); },
     async createPersonalWallet() {
+      if (existingOnly) throw new Error('Recover the original canary wallet; a replacement signer is forbidden.');
       if (!privy.isReady || !privy.user) throw new Error('Sign in before creating your personal wallet.');
       if (embedded) throw new Error('Recover the existing personal wallet; do not create another.');
       assertCurrentSession(); await create({ createAdditional: false });
@@ -98,9 +99,9 @@ function NativeBridge({ children, resolveFundingPlan }: { children: ReactNode; r
   };
   return <AdapterProvider wallet={wallet} funding={funding}>{children}<PrivyElements config={{ mfa: { enableMfaVerificationUIs: true } }} /></AdapterProvider>;
 }
-export function WalletProvider({ children, resolveFundingPlan }: { children: ReactNode; resolveFundingPlan?: FundingPlanResolver }) {
+export function WalletProvider({ children, resolveFundingPlan, existingOnly = false }: { children: ReactNode; resolveFundingPlan?: FundingPlanResolver; existingOnly?: boolean }) {
   const appId = process.env.EXPO_PUBLIC_PRIVY_APP_ID;
   const clientId = process.env.EXPO_PUBLIC_PRIVY_NATIVE_CLIENT_ID;
   if (!appId || !clientId) return <>{children}</>;
-  return <PrivyProvider appId={appId} clientId={clientId} supportedChains={[polygon]} config={{ embedded: { ethereum: { createOnLogin: 'users-without-wallets' } } }}><NativeBridge resolveFundingPlan={resolveFundingPlan}>{children}</NativeBridge></PrivyProvider>;
+  return <PrivyProvider appId={appId} clientId={clientId} supportedChains={[polygon]} config={{ embedded: { ethereum: { createOnLogin: existingOnly ? 'off' : 'users-without-wallets' } } }}><NativeBridge resolveFundingPlan={resolveFundingPlan} existingOnly={existingOnly}>{children}</NativeBridge></PrivyProvider>;
 }

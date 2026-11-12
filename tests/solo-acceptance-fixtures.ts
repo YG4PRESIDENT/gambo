@@ -7,7 +7,7 @@ import {production} from '@polymarket/client';
 import type {SupabaseClient} from '@supabase/supabase-js';
 import {generatePrivateKey,privateKeyToAccount} from 'viem/accounts';
 import {encodeAbiParameters,encodeEventTopics,decodeEventLog,erc20Abi,erc1155Abi,parseAbi,toEventSelector} from 'viem';
-import {createDraft} from '@gambo/core/bets';
+import {createDraft,type DraftRevision} from '@gambo/core/bets';
 import {validateReviewedBasket} from '../packages/core/src/basket-signing';
 import {catalogEventSchema} from '@gambo/core/markets';
 import {ownedPositionSchema} from '@gambo/core/portfolio';
@@ -68,7 +68,7 @@ async function acceptanceDatabase(){
  return database;
 }
 export async function closeAcceptanceDatabase(){if(database)await (await database).close();}
-export async function acceptanceFixture(source:typeof POLYGON_USDCE|typeof POLYGON_NATIVE_USDC){
+export async function acceptanceFixture(source:typeof POLYGON_USDCE|typeof POLYGON_NATIVE_USDC,canaryOptions:{budgetUnits?:string;wrapUnits?:string}={}){
  const db=await acceptanceDatabase();await db.exec('reset role');
  // Reuse one WASM instance (avoids Node 24 multi-instance JIT teardown bugs),
  // but erase every public table between scenarios. No persistent/local DB.
@@ -93,6 +93,9 @@ export async function acceptanceFixture(source:typeof POLYGON_USDCE|typeof POLYG
   if(path.startsWith('/clob-markets/'))return reply({fd:{r:0.02,e:1},mts:0.01,nr:false,t:tokens.flatMap(t=>[{t,o:'Recorded Yes'},{t:String(BigInt(t)+1n),o:'Recorded No'}])});
   if(path.startsWith('/fees/builder-fees/'))return reply({builder_maker_fee_rate_bps:0,builder_taker_fee_rate_bps:100});
   if(path==='/book')return reply({market:conditionFor(url.searchParams.get('token_id')!),asset_id:url.searchParams.get('token_id'),timestamp:String(Date.now()-1),bids:[{price:'0.5',size:'100'}],asks:[{price:'0.5',size:'100'}],min_order_size:'0.01',tick_size:'0.01',neg_risk:false,hash:'e'.repeat(40)});
+  if(path==='/v2/tokens')return reply({data:(url.searchParams.get('token_id')??'').split(',').filter(Boolean).map(id=>({token_id:id,condition_id:conditionFor(id),structural_condition_id:null,module:id===combo.positionIds[0]||id===combo.positionIds[1]?'combo':'binary',outcome_index:Number(BigInt(id)&1n),clob_index:0,outcome:'Recorded',opposite_token_id:null,resolved:false,final_price:null,title:label,market_slug:null,closed:false,neg_risk:false,neg_risk_market_id:null,question_index:null,event_id:101,event_slug:null}))});
+  if(path==='/balance-allowance/update')return new Response(null,{status:200});
+  if(path==='/balance-allowance')return reply({balance:'100000000',allowances:{[walletSetupRequirements().contracts.exchangeV3]:'100000000'}});
   if(path==='/v1/builder/rfq/requests'){
    const body=await req.json(),selling=body.direction==='SELL',rfqId=crypto.randomUUID(),size=BigInt(body.requested_size.value_e6),gross=size/2n;
    posts.push({path,body});
@@ -120,7 +123,7 @@ export async function acceptanceFixture(source:typeof POLYGON_USDCE|typeof POLYG
  const policy={async assess(_actor:unknown,action:FinancialAssessment['action']){return assessment(action);},async assessOpen(){await authorize();const f=assessment('open');return {ownerId:actor.id,action:'open' as const,decision:'allow' as const,source:'server-policy-adapter' as const,checkedAt:f.checkedAt,expiresAt:f.expiresAt};}};
  const receipts:BasketReceipt[]=[],executions=new Map<string,ExecutableQuote>();
  const quoteDb={from(table:string){return {async insert(row:{payload:BasketReceipt}){assert.ok(['gambo_basket_quote_evidence','gambo_combo_quote_evidence'].includes(table));if(table==='gambo_basket_quote_evidence')receipts.push(row.payload);return {error:null};}};}} as unknown as SupabaseClient;
- const event=catalogEventSchema.parse({id:'101',title:'RECORDED NFL fixture',slug:'recorded',competition:'nfl',sport:'american-football',startsAt:null,live:true,volume:0,markets:[0,1,2].map(i=>({id:String(1001+i),eventId:'101',question:`Recorded exact ${i}`,slug:`recorded-${i}`,marketType:'moneyline',rules:'Recorded independent rules',conditionId:conditionFor(tokens[i]!),groupTitle:null,line:null,clobStatus:'open',comboStatus:i<2?'enabled':'disabled',outcomes:[{index:0,label:'Yes',clobTokenId:tokens[i]!,comboPositionId:legs[i]??null,referencePrice:null},{index:1,label:'No',clobTokenId:String(BigInt(tokens[i]!)+1n),comboPositionId:legs[i]?String(BigInt(legs[i]!)+1n):null,referencePrice:null}]}))});
+ const event=catalogEventSchema.parse({id:'101',title:'RECORDED NFL fixture',slug:'recorded',competition:'nfl',sport:'american-football',startsAt:null,live:true,volume:0,markets:[0,1,2].map(i=>({id:String(1001+i),eventId:'101',question:`Recorded exact ${i}`,slug:`recorded-${i}`,marketType:'moneyline',rules:'Recorded independent rules',protocolVersion:'v2',conditionId:conditionFor(tokens[i]!),groupTitle:null,line:null,clobStatus:'open',comboStatus:i<2?'enabled':'disabled',outcomes:[{index:0,label:'Yes',clobTokenId:tokens[i]!,comboPositionId:legs[i]??null,referencePrice:null},{index:1,label:'No',clobTokenId:String(BigInt(tokens[i]!)+1n),comboPositionId:legs[i]?String(BigInt(legs[i]!)+1n):null,referencePrice:null}]}))});
  const ports=createNodeQuotePorts(quoteDb,{policy,session:()=>session(),loadEvent:async()=>event});
  await db.query('insert into gambo_users(id,privy_did) values($1,$2)',[actor.id,actor.did]);
  await db.query("insert into gambo_wallets(id,owner_id,chain_id,owner_eoa,deposit_address,provisioning_status) values($1,$2,137,$3,$4,'ready')",[wallet.id,actor.id,signer.address.toLowerCase(),wallet.depositWallet.toLowerCase()]);
@@ -131,8 +134,9 @@ export async function acceptanceFixture(source:typeof POLYGON_USDCE|typeof POLYG
  const scalar=async<T>(sql:string,args:unknown[]=[]) => (await db.query<{v:T}>(sql,args)).rows[0]!.v;
  const pending=()=>scalar<boolean>('select gambo_wallet_has_pending($1,$2) v',[actor.id,wallet.id]);
  const moneyPosts=()=>posts.filter(p=>p.path==='/order'||p.path==='/submit'||p.path.endsWith('/accept'));
- const custodyTransfers:InventoryTransfer[]=[],custody=new Map<string,bigint>();
+ const custodyTransfers:InventoryTransfer[]=[],custody=new Map<string,bigint>(),canonicalReceipts=new Map<string,Log[]>();
  function recordReceipt(logs:Log[],transactionHash:string){
+  canonicalReceipts.set(transactionHash.toLowerCase(),logs);
   const selectors=['Transfer(address,address,uint256)','TransferSingle(address,address,address,uint256,uint256)','TransferBatch(address,address,address,uint256[],uint256[])'].map(toEventSelector);
   for(const log of logs){
    if(!selectors.includes(log.topics[0]!))continue;
@@ -155,7 +159,7 @@ export async function acceptanceFixture(source:typeof POLYGON_USDCE|typeof POLYG
   const logs=[payment,position,log],canonical=canonicalHistoryFill({wallet:wallet.depositWallet,transactionHash:tx,blockNumber:'123',blockHash:`0x${'e'.repeat(64)}`,transactionIndex:0,logs});
   assert.equal(canonical.cashUnits,String(cashUnits));assert.equal(canonical.units,String(units));
   assert.throws(()=>canonicalHistoryFill({wallet:wallet.depositWallet,transactionHash:tx,blockNumber:'123',blockHash:`0x${'e'.repeat(64)}`,transactionIndex:0,logs:[position,log]}),/deltas differ/);
-  recordReceipt(logs,tx);
+  recordReceipt(logs,tx);return logs;
  }
  const getRecord=async(id:string)=>journalRecord((await db.query<Record<string,unknown>>('select * from gambo_signing_challenges where id=$1 and owner_id=$2',[id,actor.id])).rows[0]!);
  const tradeStore:TradeStore={async loadQuote(id,owner){return owner===actor.id?executions.get(id)??null:null;},async loadWallet(id,owner){return owner===actor.id&&id===wallet.id?wallet:null;},async put(r){await db.query('insert into gambo_signing_challenges(id,quote_id,owner_id,wallet_id,payload,expires_at) values($1,$2,$3,$4,$5,$6)',[r.challenge.id,r.challenge.review.quoteId,actor.id,wallet.id,JSON.stringify(r),r.challenge.expiresAt]);return r;},async get(id,owner){return owner===actor.id?getRecord(id):null;},claim:(id,owner)=>scalar('select gambo_claim_signature($1,$2) v',[id,owner]),async finish(id,owner,state,result){await db.query('select gambo_finish_signature($1,$2,$3,$4::jsonb)',[id,owner,state,JSON.stringify(result)]);}};
@@ -163,8 +167,8 @@ export async function acceptanceFixture(source:typeof POLYGON_USDCE|typeof POLYG
  const basketStore:BasketStore={async evidence(id,owner){return owner===actor.id?receipts.find(r=>r.terms.quote.id===id)??null:null;},async wallet(id,owner){return owner===actor.id&&id===wallet.id?wallet:null;},async load(id,owner){const row=(await db.query<{payload:BasketParent['review'];claimed_at:string|null}>('select payload,claimed_at from gambo_basket_operations where id=$1 and owner_id=$2',[id,owner])).rows[0];if(!row)return null;const children=await db.query<Record<string,unknown>>('select c.* from gambo_basket_children b join gambo_signing_challenges c on c.id=b.operation_id where b.parent_id=$1 order by b.ordinal',[id]);return {review:row.payload,claimed:row.claimed_at!==null,records:children.rows.map(journalRecord)};},async put(v){await db.query('select gambo_store_basket($1,$2,$3)',[actor.id,JSON.stringify(v.review),JSON.stringify(v.records)]);return (await this.load(v.review.id,actor.id))!;},claim:(id,owner,sigs)=>scalar('select gambo_claim_basket($1,$2,$3) v',[id,owner,JSON.stringify(sigs)]),beginDelivery:r=>scalar('select gambo_begin_basket_delivery($1,$2) v',[r.challenge.id,r.ownerId]),async finish(r,state,result){await tradeStore.finish(r.challenge.id,r.ownerId,state,result);}};
  const basket=createBasketBridge({store:basketStore,authorizeOpen:authorize,beforeClaim:async parent=>{validateReviewedBasket(parent.review,parent.review.quote,signer.address);},submit:async(r,sig)=>submitSDKClob(await session(false),r.prepared,sig)});
  const request=new Request('https://recorded.invalid/financial-acceptance');
- async function quote(mode:'single'|'combo'|'basket'){
-  const draft=createDraft({mode,text:label,budgetUnits:'30000001',legs:event.markets.slice(0,mode==='single'?1:mode==='combo'?2:3).map(m=>({eventId:event.id,marketId:m.id,outcomeIndex:0})),...(mode==='basket'?{weightsBps:[3334,3333,3333]}:{})},actor.id);
+ async function quote(mode:'single'|'combo'|'basket',suppliedDraft?:DraftRevision){
+  const draft=suppliedDraft??createDraft({mode,text:label,budgetUnits:canaryOptions.budgetUnits??'30000001',legs:event.markets.slice(0,mode==='single'?1:mode==='combo'?2:3).map(m=>({eventId:event.id,marketId:m.id,outcomeIndex:0})),...(mode==='basket'?{weightsBps:[3334,3333,3333]}:{})},actor.id);
   const context:QuoteCreationContext={actor,wallet,draft,builderCode:builder,now:Date.now()};
   const result=await ports.factories[mode]!(context);
   await db.query('select gambo_append_draft_revision($1,$2,0,$3,$4::jsonb)',[actor.id,draft.draftId,draft.id,JSON.stringify(draft.input)]);
@@ -177,9 +181,9 @@ export async function acceptanceFixture(source:typeof POLYGON_USDCE|typeof POLYG
   const r=await getRecord(id),o=r.challenge.review.order,tx=hash(),refs=executionReferences(r);
   const fee=r.challenge.review.mode==='combo'?BigInt(r.challenge.review.platformFeeUnits)+BigInt(r.challenge.review.builderFeeUnits):BigInt(o.makerAmount)/100n;
   const log:Log={address:r.challenge.review.exchange,topics:topics({abi:orderFilledAbi,eventName:'OrderFilled',args:{orderHash:addr(refs.orderDigest),maker:addr(wallet.depositWallet),taker:addr(r.challenge.review.exchange)}}),data:encodeAbiParameters([{type:'uint8'},{type:'uint256'},{type:'uint256'},{type:'uint256'},{type:'uint256'},{type:'bytes32'},{type:'bytes32'}],[0,BigInt(o.tokenId),BigInt(o.makerAmount),BigInt(o.takerAmount),fee,addr(builder),addr(o.metadata)]),logIndex:4};
-  const fills=confirmed?decodeConfirmedBuyFills({review:r.challenge.review,orderDigest:refs.orderDigest,transactionHash:tx,logs:[log],builderBps:100n,builderRounding:'floor-bps-of-collateral'}):[];
+  const receipt=confirmed?fillReceipt(log,tx,BigInt(o.takerAmount),BigInt(o.makerAmount)+fee,true):[];
+  const fills=confirmed?decodeConfirmedBuyFills({review:r.challenge.review,orderDigest:refs.orderDigest,transactionHash:tx,logs:receipt,builderBps:100n,builderRounding:'floor-bps-of-collateral'}):[];
   assert.equal(fills.length,confirmed?1:0);
-  if(confirmed)fillReceipt(log,tx,BigInt(o.takerAmount),BigInt(o.makerAmount)+fee,true);
   assert.throws(()=>decodeConfirmedBuyFills({review:r.challenge.review,orderDigest:refs.orderDigest,transactionHash:tx,logs:[log,log],builderBps:100n,builderRounding:'floor-bps-of-collateral'}),/Duplicate/);
   const before=moneyPosts().length;
   await ageJournal('gambo_signing_challenges','gambo_signing_payload_guard',id);
@@ -205,7 +209,7 @@ export async function acceptanceFixture(source:typeof POLYGON_USDCE|typeof POLYG
   assert.equal(moneyPosts().length,before+1);recordReceipt(logs,tx);nonce++;return {challenge:c,proof,logs};
  }
  async function fundAndWrap(lost:boolean){
-  const n='60000001',asset={kind:'crypto' as const,chainId:137 as const,contract:source,symbol:source===POLYGON_USDCE?'USDC.e':'USDC',decimals:6};
+  const n=canaryOptions.wrapUnits??'60000001',asset={kind:'crypto' as const,chainId:137 as const,contract:source,symbol:source===POLYGON_USDCE?'USDC.e':'USDC',decimals:6};
   const plan=storedFundingPlanSchema.parse({id:crypto.randomUUID(),ownerId:actor.id,walletId:wallet.id,personalWallet:wallet.depositWallet,kind:'funding',destinationId:null,issuedAt:new Date(Date.now()-1000).toISOString(),expiresAt:new Date(Date.now()+60000).toISOString(),debitAsset:asset,maxDebitUnits:n,routeApprovalId:label,legs:[{id:crypto.randomUUID(),kind:'delivery',provider:label,providerRouteId:label,inputAsset:asset,outputAsset:asset,inputUnits:n,minimumReceiveUnits:n,minimumInputUnits:'1',destination:{kind:'wallet',address:wallet.depositWallet},fees:[],requirements:[]}]});
   const store:MoneyStore={async getPlan(id,owner){const row=(await db.query<{payload:MoneyPlan}>('select payload from gambo_money_plans where id=$1 and owner_id=$2',[id,owner])).rows[0];return row?.payload??null;},async putPlan(p){await db.query('insert into gambo_money_plans(id,owner_id,wallet_id,kind,expires_at,payload) values($1,$2,$3,$4,$5,$6)',[p.id,p.ownerId,p.walletId,p.kind,p.expiresAt,JSON.stringify(p)]);return p;},async getOperation(id,owner){return (await db.query<{payload:MoneyOperation}>('select payload from gambo_money_operations where id=$1 and owner_id=$2',[id,owner])).rows[0]?.payload??null;},async begin(p,now){return moneyOperationSchema.parse(await scalar('select gambo_begin_money_operation($1,$2,$3) v',[p.id,p.ownerId,now]));},async save(op,version,key){return moneyOperationSchema.parse(await scalar('select gambo_save_money_operation($1,$2,$3,$4,$5) v',[op.id,op.ownerId,version,JSON.stringify(op),key??null]));}};
   // Independent acceptance ports are RECORDED prerequisites, not issued permissions.
@@ -252,8 +256,8 @@ export async function acceptanceFixture(source:typeof POLYGON_USDCE|typeof POLYG
   assert.equal(await scalar('select gambo_claim_sell($1,$2) v',[c.id,actor.id]),false);
   const r=sellRecord((await db.query('select * from gambo_sell_operations where id=$1',[c.id])).rows[0]),o=sale.prepared.typedData.message.contents,tx=hash(),gross=BigInt(o.takerAmount),fee=BigInt(sale.quote.venueFeeUnits)+gross/100n;
   const log:Log={address:sale.prepared.typedData.domain.verifyingContract,topics:topics({abi:orderFilledAbi,eventName:'OrderFilled',args:{orderHash:addr(r.signing_digest),maker:addr(wallet.depositWallet),taker:addr(sale.prepared.typedData.domain.verifyingContract)}}),data:encodeAbiParameters([{type:'uint8'},{type:'uint256'},{type:'uint256'},{type:'uint256'},{type:'uint256'},{type:'bytes32'},{type:'bytes32'}],[1,BigInt(o.tokenId),size,gross,fee,addr(builder),addr(o.metadata)]),logIndex:4};
-  const fills=decodeConfirmedSellFills(r,tx,[log]),outcome=reconcileSellFills(r,fills);assert.equal(outcome.state,'filled');
-  fillReceipt(log,tx,size,BigInt(fills[0]!.netReceiveUnits),false);
+  const receipt=fillReceipt(log,tx,size,gross-fee,false);
+  const fills=decodeConfirmedSellFills(r,tx,receipt),outcome=reconcileSellFills(r,fills);assert.equal(outcome.state,'filled');
   await ageJournal('gambo_sell_operations','gambo_sell_operation_immutable',c.id);
   const leased=(await db.query<{id:string;recovery_lease:string}>('select * from gambo_lease_sell_recovery(1)')).rows[0]!;assert.equal(leased.id,c.id);
   assert.equal(await scalar('select gambo_reconcile_sell($1,$2,$3,$4,$5) v',[c.id,actor.id,leased.recovery_lease,outcome.state,JSON.stringify(outcome.result)]),true);
@@ -279,6 +283,6 @@ export async function acceptanceFixture(source:typeof POLYGON_USDCE|typeof POLYG
   const logs=indexed([approval(POLYGON_COLLATERAL,wallet.depositWallet,COLLATERAL_OFFRAMP,amount),transfer(POLYGON_COLLATERAL,wallet.depositWallet,POLYGON_COLLATERAL,amount),transfer(POLYGON_USDCE,terms.vault,signer.address,amount),transfer(POLYGON_COLLATERAL,POLYGON_COLLATERAL,zero,amount),{address:POLYGON_COLLATERAL,topics:topics({abi:parseAbi(['event Unwrapped(address indexed caller,address indexed asset,address indexed to,uint256 amount)']),eventName:'Unwrapped',args:{caller:COLLATERAL_OFFRAMP,asset:POLYGON_USDCE,to:signer.address}}),data:bytes(amount),logIndex:0},approval(POLYGON_COLLATERAL,wallet.depositWallet,COLLATERAL_OFFRAMP,0n)]);
   await walletAction(terms,()=>logs,()=>({}),lost);return logs;
  }
- return {db,actor,wallet,signer,source,tokens,posts,reads,custody,custodyTransfers,assessment,authorize,scalar,pending,moneyPosts,quote,bridge,basket,basketStore,getRecord,signBuy,recover,fundAndWrap,lotRows,sell,redeem,unwrap,request,walletSignature:()=>lastWalletSignature,dropNext:()=>{drop=true;},dropOrder:(token:string)=>{dropToken=token;},reject:(token:string)=>{rejectToken=token;},denyOpen:()=>{openAllowed=false;},validateReviewedChallenge,materializeOrder};
+ return {db,actor,wallet,signer,source,tokens,event,posts,reads,custody,custodyTransfers,canonicalReceipts,assessment,authorize,scalar,pending,moneyPosts,quote,bridge,basket,basketStore,getRecord,signBuy,recover,fundAndWrap,lotRows,sell,redeem,unwrap,request,walletSignature:()=>lastWalletSignature,dropNext:()=>{drop=true;},dropOrder:(token:string)=>{dropToken=token;},reject:(token:string)=>{rejectToken=token;},denyOpen:()=>{openAllowed=false;},validateReviewedChallenge,materializeOrder};
 }
 export type AcceptanceFixture=Awaited<ReturnType<typeof acceptanceFixture>>;

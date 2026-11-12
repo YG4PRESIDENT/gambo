@@ -1,9 +1,9 @@
 import { assertQuoteMatchesDraft, buyQuoteSchema, draftRevisionSchema, legKey, type BuyQuote, type Leg } from '@gambo/core/bets';
 import { allocateUnits } from '@gambo/core/money';
-import { catalogEventSchema, isPhaseOneCompetition, type CatalogEvent } from '@gambo/core/markets';
+import { catalogEventSchema, isPhaseOneCompetition, protocolConditionMatches, tradingIdMatchesProtocol, type CatalogEvent } from '@gambo/core/markets';
 import { TradeError, type ExecutableQuote } from './bridge';
 import type { QuoteCreationContext, ProducedQuote } from './quote-contract';
-import type { PreparedOrder, VenuePlan } from './sdk-signing';
+import { assertOrderProtocol, type PreparedOrder, type VenuePlan } from './sdk-signing';
 import { OrderSide, OrderType } from '@polymarket/client';
 
 const SCALE = 1_000_000n;
@@ -32,6 +32,7 @@ export type SingleQuoteSnapshot = {
   expiresAt: string;
   tickSize: string;
   minOrderSize: string;
+  negRisk: boolean;
   asks: ReadonlyArray<{ price: string; size: string }>;
   fees: VerifiedSingleFees;
 };
@@ -116,14 +117,15 @@ async function planSingle(context: QuoteCreationContext, deps: SingleQuoteDepend
   const market = event.markets.find((item) => item.id === leg.marketId);
   const outcome = market?.outcomes.find((item) => item.index === leg.outcomeIndex);
   if (event.id !== leg.eventId || !isPhaseOneCompetition(event.competition) || !market || market.eventId !== event.id
-    || market.clobStatus !== 'open' || !market.conditionId || !market.rules || !outcome?.clobTokenId) return unavailable('The exact canonical selection is not executable.');
+    || market.clobStatus !== 'open' || !market.conditionId || !market.rules || !outcome?.clobTokenId
+    || !market.protocolVersion || !tradingIdMatchesProtocol(outcome.clobTokenId, market.protocolVersion)) return unavailable('The exact canonical selection and explicit protocol are not executable.');
   // Indicative outcome.referencePrice is deliberately never read.
   const snapshot = await deps.snapshot({ assetId: outcome.clobTokenId, conditionId: market.conditionId, builderCode: context.builderCode });
   const now = deps.now();
   if (!Number.isFinite(now) || !Number.isFinite(context.now) || now < context.now) unavailable('The quote clock is unavailable.');
   const expires = Math.min(timestamp(snapshot.expiresAt), timestamp(snapshot.fees.validUntil));
   if (timestamp(snapshot.observedAt) > now || expires <= now || timestamp(snapshot.observedAt) >= expires) unavailable('Fresh depth and actual validity bounds are required.');
-  if (snapshot.assetId !== outcome.clobTokenId || snapshot.conditionId.toLowerCase() !== market.conditionId.toLowerCase()
+  if (snapshot.assetId !== outcome.clobTokenId || !protocolConditionMatches(snapshot.conditionId, market.conditionId, market.protocolVersion)
     || !snapshot.hash || !TICKS.has(snapshot.tickSize) || snapshot.asks.length === 0 || snapshot.asks.length > 20_000) unavailable('Verified full-depth data is unavailable.');
   const tick = decimal(snapshot.tickSize);
   const minimum = decimal(snapshot.minOrderSize);
@@ -168,10 +170,13 @@ async function planSingle(context: QuoteCreationContext, deps: SingleQuoteDepend
   if (remaining !== 0n || depthShares < minimum) unavailable('Available depth cannot support this full-size Single.');
   const cap = caps(principal);
   const totalDebit = principal + cap.platform + cap.builder;
-  const plan: VenuePlan = { route: 'clob', kind: 'market', request: { assetId: outcome.clobTokenId, side: OrderSide.BUY,
+  if (typeof snapshot.negRisk !== 'boolean') unavailable('Verified market risk metadata is required.');
+  const protocol = { version: market.protocolVersion, negRisk: snapshot.negRisk };
+  const plan: VenuePlan = { route: 'clob', kind: 'market', protocol, request: { assetId: outcome.clobTokenId, side: OrderSide.BUY,
     amount: human(principal), ...(basketChild ? { maxSpend: human(totalDebit) } : {}),
     maxPrice: human(limit), builderCode: context.builderCode, orderType: OrderType.FOK } };
   const prepared = await deps.prepare(plan);
+  assertOrderProtocol(prepared.typedData, outcome.clobTokenId, protocol);
   const order = prepared.typedData.message.contents;
   const shareQuantum = SHARE_QUANTA[snapshot.tickSize]!;
   const expectedTaker = ceil(principal * SCALE, limit * shareQuantum) * shareQuantum;

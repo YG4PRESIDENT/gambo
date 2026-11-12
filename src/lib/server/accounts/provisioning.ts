@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from '@gambo/core/validation';
 import { executionEnvironment } from '@gambo/core/execution-env';
 import { addressSchema, signatureSchema } from '@gambo/core/signing';
-import { provisioningChallengeSchema, provisioningReviewSchema, provisioningViewSchema, setupAllowanceSchema, setupApprovalCalls, SETUP_ACKNOWLEDGEMENT, validateProvisioningChallenge, type ProvisioningView } from '@gambo/core/wallet-provisioning';
+import { provisioningChallengeSchema, provisioningReviewSchema, provisioningViewSchema, setupAllowanceSchema, setupApprovalCalls, SETUP_ACKNOWLEDGEMENT, DUAL_V2_SETUP_ACKNOWLEDGEMENT, validateProvisioningChallenge, type SetupApprovalVersion, type ProvisioningView } from '@gambo/core/wallet-provisioning';
 import { ApiError } from '../api-v1';
 import type { Actor } from '../trading/bridge';
 import { assessWalletSetup } from './provision-policy';
@@ -13,7 +13,7 @@ import { encryptL2Credentials, decryptL2Credentials, encryptProvisionAuth, decry
 import * as sdk from './provision-sdk';
 const prepare=z.object({action:z.literal('prepare'),ownerEoa:addressSchema,allowanceUnits:setupAllowanceSchema,idempotencyKey:z.uuid(),renewApprovals:z.boolean().optional()}).strict();
 export const provisioningRequestSchema=z.union([prepare,
- z.object({action:z.literal('execute'),operationId:z.uuid(),confirmSetup:z.literal(true),acknowledgement:z.literal(SETUP_ACKNOWLEDGEMENT),signature:signatureSchema.optional()}).strict(),
+ z.object({action:z.literal('execute'),operationId:z.uuid(),confirmSetup:z.literal(true),acknowledgement:z.enum([SETUP_ACKNOWLEDGEMENT,DUAL_V2_SETUP_ACKNOWLEDGEMENT]),signature:signatureSchema.optional()}).strict(),
  z.object({action:z.enum(['status','reconcile']),operationId:z.uuid()}).strict(),
  z.object({action:z.literal('revoke'),operationId:z.uuid(),confirmRevokeUnused:z.literal(true)}).strict()]);
 const stepSchema=z.object({id:z.uuid(),owner_id:z.uuid(),wallet_id:z.uuid(),state:z.enum(['awaiting_authorization','submitting','submitted','unknown','verified','revoked']),payload:provisioningChallengeSchema,provider_ref:z.string().nullable(),transaction_hash:z.string().nullable(),auth_ciphertext:z.string().nullable()});
@@ -36,7 +36,7 @@ export function createWalletProvisioning(actor:Actor,db:SupabaseClient,options:{
   const binding={ownerId:actor.id,walletId:a.id};let ciphertext=a.ciphertext;
   if(!ciphertext){const value=await driver.setupCredentials(s.payload,signature,deriveOnly),encrypted=encryptL2Credentials(value,binding);
    const r=await db.rpc('gambo_store_provision_credentials',{p_id:s.id,p_owner:actor.id,p_ciphertext:encrypted});if(r.error||typeof r.data!=='string')throw failed();ciphertext=r.data;}
-  const value=decryptL2Credentials(ciphertext,binding),cache=await driver.refreshSetupBalanceAllowance(a,value),proof=await driver.probeSetupApprovals(a,s.payload.review.allowanceUnits);
+  const value=decryptL2Credentials(ciphertext,binding),cache=await driver.refreshSetupBalanceAllowance(a,value),proof=await driver.probeSetupApprovals(a,s.payload.review.allowanceUnits,s.payload.review.approvalVersion);
   if(!proof)throw new ApiError(409,'WALLET_SETUP_APPROVALS_UNCONFIRMED','Original bounded allowances/operators are not currently verified. No new approval or credential attempt was made.');
   await complete(s,{...proof,...cache});
  }
@@ -53,7 +53,7 @@ export function createWalletProvisioning(actor:Actor,db:SupabaseClient,options:{
    if(status.transactionId!==s.provider_ref||(s.transaction_hash&&status.transactionHash&&s.transaction_hash.toLowerCase()!==status.transactionHash.toLowerCase()))throw new ApiError(409,'WALLET_SETUP_PROVIDER_CHANGED','Only the original provisioning provider/transaction may be reconciled.');
    await recorded(s,['STATE_NEW','STATE_EXECUTED','STATE_MINED','STATE_CONFIRMED'].includes(status.state)?'submitted':'unknown',s.provider_ref,status.transactionHash);
    if(status.state==='STATE_CONFIRMED'&&status.transactionHash){
-    const receipt=await driver.verifySetupApprovalReceipt(s.payload,status.transactionHash),proof=await driver.probeSetupApprovals(a,s.payload.review.allowanceUnits);if(proof)await complete(s,{...proof,...receipt});
+    const receipt=await driver.verifySetupApprovalReceipt(s.payload,status.transactionHash),proof=await driver.probeSetupApprovals(a,s.payload.review.allowanceUnits,s.payload.review.approvalVersion);if(proof)await complete(s,{...proof,...receipt});
    }
   }
   // A lost approval acknowledgement with no original provider reference stays
@@ -68,11 +68,13 @@ export function createWalletProvisioning(actor:Actor,db:SupabaseClient,options:{
    if(input.action==='status')return view(s.wallet_id,s);
    if(input.action==='revoke'){const r=await db.rpc('gambo_revoke_provision_step',{p_id:s.id,p_owner:actor.id});if(r.error||r.data!==true)throw new ApiError(409,'WALLET_SETUP_ALREADY_CLAIMED','Original setup may exist. Revocation is not on-chain signature invalidation.');return view(s.wallet_id,await step(s.id));}
    if(input.action==='reconcile')return reconcile(s);
+   if(input.action!=='execute')throw new ApiError(400,'WALLET_SETUP_ACTION_INVALID','Choose one exact setup action.');
    if(s.state!=='awaiting_authorization')return view(s.wallet_id,s); // no replacement/replay, including rejected/unknown signing RPCs
    const a=await account(s.wallet_id),r=s.payload.review;
    if(a.ownerEoa.toLowerCase()!==r.ownerEoa.toLowerCase()||a.depositWallet.toLowerCase()!==r.depositWallet.toLowerCase())throw new ApiError(403,'WALLET_OWNER_MISMATCH','Recover the exact original personal wallet.');
    validateProvisioningChallenge(s.payload,r,a.ownerEoa,clock());
-   const policy=await assess(db,actor,a,r.phase,r.allowanceUnits);
+   if(input.acknowledgement!==r.acknowledgement)throw new ApiError(409,'WALLET_SETUP_ACKNOWLEDGEMENT_CHANGED','Acknowledge the exact original versioned setup terms.');
+   const policy=await assess(db,actor,a,r.phase,r.allowanceUnits,r.approvalVersion);
    if(policy.sponsorshipApprovalId!==r.sponsorshipApprovalId)throw new ApiError(409,'SPONSORSHIP_TERMS_CHANGED','Review current independent sponsorship before a new setup action.');
    const signature='signature' in input?input.signature:undefined;
    if(r.phase!=='DEPLOY'&&(!signature||!await driver.verifySetupSignature(s.payload,signature)))throw new ApiError(403,'WALLET_SETUP_SIGNATURE_INVALID','The exact personal setup-purpose signature is required.');
@@ -96,9 +98,16 @@ export function createWalletProvisioning(actor:Actor,db:SupabaseClient,options:{
   const a=await account(started.data),current=await view(a.id,null);if(current.state==='READY')return current;
   const phase=current.state==='UNPROVISIONED'?'DEPLOY':current.state==='DEPLOYED'?'APPROVALS':'CREDENTIALS';
   const active=await db.from('gambo_wallet_provision_steps').select('id').eq('wallet_id',a.id).eq('owner_id',actor.id).eq('phase',phase).not('state','in','(revoked,verified)').maybeSingle();if(active.error)throw failed();if(active.data)return view(a.id,await step(active.data.id));
-  const policy=await assess(db,actor,a,phase,input.allowanceUnits),now=clock(),id=randomUUID();
+  let approvalVersion:SetupApprovalVersion|undefined='dual-v2';
+  if(phase==='CREDENTIALS'){
+   // Verify the approval set actually reviewed, never global-latest operators.
+   const previous=await db.from('gambo_wallet_provision_steps').select('payload').eq('wallet_id',a.id).eq('owner_id',actor.id).eq('phase','APPROVALS').eq('state','verified').order('created_at',{ascending:false}).limit(1).maybeSingle();
+   if(previous.error||!previous.data)throw failed();
+   approvalVersion=provisioningChallengeSchema.parse(previous.data.payload).review.approvalVersion;
+  }
+  const policy=await assess(db,actor,a,phase,input.allowanceUnits,approvalVersion),now=clock(),id=randomUUID();
   const review=provisioningReviewSchema.parse({id,ownerId:actor.id,ownerDid:actor.did,walletId:a.id,ownerEoa:a.ownerEoa,depositWallet:a.depositWallet,chainId:137,phase,allowanceUnits:input.allowanceUnits,
-   issuedAt:new Date(now).toISOString(),expiresAt:new Date(now+120000).toISOString(),sponsorshipApprovalId:policy.sponsorshipApprovalId,assessmentId:policy.id,acknowledgement:SETUP_ACKNOWLEDGEMENT,calls:phase==='APPROVALS'?setupApprovalCalls(input.allowanceUnits):[],credentialNonce:phase==='CREDENTIALS'?0:null,credentialTimestamp:null});
+   issuedAt:new Date(now).toISOString(),expiresAt:new Date(now+120000).toISOString(),sponsorshipApprovalId:policy.sponsorshipApprovalId,assessmentId:policy.id,...(approvalVersion?{approvalVersion}:{}),acknowledgement:approvalVersion==='dual-v2'?DUAL_V2_SETUP_ACKNOWLEDGEMENT:SETUP_ACKNOWLEDGEMENT,calls:phase==='APPROVALS'?setupApprovalCalls(input.allowanceUnits,approvalVersion):[],credentialNonce:phase==='CREDENTIALS'?0:null,credentialTimestamp:null});
   const challenge=await driver.prepareSetupChallenge(a,review);validateProvisioningChallenge(challenge,challenge.review,a.ownerEoa,now);
   const saved=await db.rpc('gambo_store_provision_step',{p_owner:actor.id,p_id:id,p_key:input.idempotencyKey,p_payload:challenge});if(saved.error||!saved.data)throw failed();const stored=stepSchema.parse(saved.data);return view(a.id,await step(stored.id));
  }};

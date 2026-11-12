@@ -36,7 +36,7 @@ test('catalog refresh leases bind atomic inventory/cursor updates and deny ordin
       "select * from public.search_catalog_candidates('nfl','Broncos',null,21,0,60000)",
     );
     assert.equal(search.rows.length, 1);
-    assert.equal(search.rows[0]?.market_payload.outcomes[1]?.clobTokenId, '654321');
+    assert.equal(search.rows[0]?.market_payload.outcomes[1]?.clobTokenId, '1099512282097');
     await db.exec('reset role');
     for (const role of ['anon', 'authenticated']) {
       await db.exec(`set role ${role}`);

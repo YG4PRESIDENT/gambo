@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Text, TextInput, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { parseUnits } from '@gambo/core/money';
-import { provisioningViewSchema, SETUP_ACKNOWLEDGEMENT, type ProvisioningView } from '@gambo/core/wallet-provisioning';
+import { provisioningViewSchema, setupApprovalOperators, type ProvisioningView } from '@gambo/core/wallet-provisioning';
 import type { WalletAdapter } from '../../wallet/context';
 import { apiV1Request } from '../../api';
 import { clearQuote } from '../../state/slip';
@@ -33,7 +33,7 @@ export function WalletProvisioningPanel({ wallet }: { wallet: WalletAdapter }) {
   if(r.phase!=='DEPLOY'){if(!wallet.signWalletProvisioning)throw new Error('Personal setup signer unavailable.');signature=await wallet.signWalletProvisioning(operation.challenge,r);}
   if(live.current!==scope||getProvisionReference().marker?.operationId!==original.operationId)throw new Error('Original account/reference changed; nothing submitted.');
   await rememberProvisionReference({...original,stage:'submitting'});
-  await request({action:'execute',operationId:original.operationId,confirmSetup:true,acknowledgement:SETUP_ACKNOWLEDGEMENT,...(signature?{signature}:{})});setConsent('');
+  await request({action:'execute',operationId:original.operationId,confirmSetup:true,acknowledgement:r.acknowledgement,...(signature?{signature}:{})});setConsent('');
  }
  async function refresh(reconcile=false){const original=getProvisionReference().marker;if(!original||original.ownerDid!==wallet.userId)throw new Error('Original owner required.');await request({action:reconcile?'reconcile':'status',operationId:original.operationId});}
  async function acknowledge(){const original=getProvisionReference().marker;if(!original)throw new Error('Original setup required.');const fresh=await request({action:'status',operationId:original.operationId});if(fresh.operation?.id!==original.operationId||fresh.walletId!==original.walletId||!['verified','revoked'].includes(fresh.operation.state))throw new Error('Pending/unknown setup cannot be dismissed.');await dismissProvisionReference(original);setResult(null);setConsent('');}
@@ -46,7 +46,8 @@ export function WalletProvisioningPanel({ wallet }: { wallet: WalletAdapter }) {
   {view?<Text>Verified milestone: {view.state} · existing reviewed cap {exactDollars(view.allowanceUnits)} per spender{view.setupVerifiedAt?` · ${view.setupVerifiedAt}`:''}. Changing the input alone changes no allowance.</Text>:null}
   {operation?<><Text style={{fontWeight:'700'}}>{operation.challenge.review.phase} · {operation.state}</Text><Text selectable>Signer {operation.challenge.review.ownerEoa}{'\n'}Deposit Wallet {operation.challenge.review.depositWallet}</Text><Text>Bounded pUSD cap {exactDollars(operation.challenge.review.allowanceUnits)} per displayed spender. No unlimited token approval, AutoRedeemer or perps access.</Text>
    {operation.challenge.review.calls.map((call,i)=><Text selectable key={i} style={{fontSize:11}}>Approval {i+1}: {call.target}{'\n'}{call.data}</Text>)}
-   <Text>{SETUP_ACKNOWLEDGEMENT}</Text><Text>Gas sponsorship must be independently accepted. A timeout is not failure. No signature/request is repeated automatically.</Text>
+   {operation.challenge.review.phase==='APPROVALS'?setupApprovalOperators(operation.challenge.review.approvalVersion).map(({token,operator})=><Text selectable key={`${token}:${operator}`}>ERC1155 operator {operator} can transfer ALL of your positions in token contract {token}. The pUSD cap does not bound this authority.</Text>):null}
+   <Text>{operation.challenge.review.acknowledgement}</Text><Text>Gas sponsorship must be independently accepted. A timeout is not failure. No signature/request is repeated automatically.</Text>
    {marker?.stage==='reviewed'&&operation.state==='awaiting_authorization'?<><Button title={consent===identity?'✓ Exact setup terms reviewed':'I reviewed this exact setup step'} disabled={busy} onPress={()=>setConsent(consent===identity?'':identity)}/><Button title={operation.challenge.review.phase==='DEPLOY'?'Deploy my personal wallet (sponsored)':'Sign and submit this setup step'} disabled={busy||consent!==identity||!!financial.marker} onPress={()=>void run(execute)}/></>:null}
   </>:null}
   {marker&&belongs?<><Button title="Read original setup status" disabled={busy} onPress={()=>void run(()=>refresh())}/><Button title="Reconcile original setup (never resubmit)" disabled={busy} onPress={()=>void run(()=>refresh(true))}/>{operation?.state==='awaiting_authorization'?<><Text>Unused revocation stops server submission, not an already issued on-chain signature. Its original deadline must pass before a new approval review.</Text><Button title="Revoke only this unused setup authorization" disabled={busy} onPress={()=>void run(revoke)}/></>:null}{operation&&['verified','revoked'].includes(operation.state)?<Button title="Acknowledge verified / unused-revoked original step" disabled={busy} onPress={()=>void run(acknowledge)}/>:null}</>:null}

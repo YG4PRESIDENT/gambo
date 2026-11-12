@@ -24,12 +24,13 @@ test('Combo SDK prepares a type-3 acceptance without posting, preserving origina
   client.acceptComboQuote = (quote) => acceptComboQuote(client, quote);
   const session: SDKSession = { client, captured() { const value = captured; captured = null; return value; } };
   const quote = { rfqId: 'fixture/rfq', quoteId: 'fixture-quote', builderCode: `0x${'1'.repeat(64)}`, direction: OrderSide.BUY,
-    positionId: '987654321', makerAmount: '20', takerAmount: '40', totalRequired: '20', blendedPrice: '0.5', expiresAt: Date.now()+60_000 } as unknown as ComboQuote;
+    positionId: ((3n<<248n)+(17n<<120n)).toString(), makerAmount: '20', takerAmount: '40', totalRequired: '20', blendedPrice: '0.5', expiresAt: Date.now()+60_000 } as unknown as ComboQuote;
   const prepared = await prepareSDKOrder(session, { route: 'combo', quote });
   assert.equal(posts, 0);
   assert.equal(prepared.typedData.primaryType, 'TypedDataSign');
   assert.equal(prepared.typedData.domain.version, '3');
   assert.equal(prepared.typedData.message.contents.makerAmount, '20000000');
+  assert.equal(prepared.typedData.message.contents.tokenId, quote.positionId);
   const signature = await owner.signTypedData(prepared.typedData as never);
   assert.equal(await verifyOwnerSignature(prepared.typedData, signature, owner.address), true);
   const request = comboAcceptancePayload(prepared, signature);
@@ -44,5 +45,6 @@ test('Combo SDK prepares a type-3 acceptance without posting, preserving origina
   const mac = await buildHmacSignature(secret, 1_800_000_000, 'POST', request.path, request.body);
   assert.notEqual(mac, await buildHmacSignature(secret, 1_800_000_000, 'POST', request.path, request.body+' '));
   await assert.rejects(prepareSDKOrder(session, { route: 'combo', quote: { ...quote, makerAmount: 'bad' } as unknown as ComboQuote }), /before the signing handoff/);
+  await assert.rejects(prepareSDKOrder(session, { route: 'combo', quote: { ...quote, positionId: ((1n<<248n)+(17n<<120n)).toString() } as unknown as ComboQuote }), /combinatorial V2/);
   assert.equal(posts, 0);
 });

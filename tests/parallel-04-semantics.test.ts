@@ -5,12 +5,13 @@ import { createCatalogCandidateRetriever } from '../src/lib/server/markets/retri
 import { rawEvent } from './fixtures';
 
 const context = { competition: 'nfl', seriesId: '12185' } as const;
+const positions=[((1n<<248n)+(17n<<120n)).toString(),((1n<<248n)+(17n<<120n)+1n).toString()];
 function proposition(changes: Record<string, unknown> = {}) {
   const base = rawEvent();
   return normalizeGammaEvent({ ...base, live: true, markets: [{ ...base.markets[0],
     question: 'Bo Nix: Over 1.500 interceptions?', sportsMarketType: 'player_passing_interceptions', line: '1.5',
     description: 'First half only. Excluding overtime.', outcomes: ['Yes', 'No'],
-    positionIds: ['999111', '999222'], comboStatus: 'enabled', ...changes,
+    version: 'v2', positionIds: positions, comboStatus: 'enabled', ...changes,
   }] }, context)!.markets[0]!;
 }
 
@@ -22,8 +23,9 @@ test('interceptions, player, exact decimal/operator, first-half rules and NO sid
   assert.equal(market.semantics?.period, 'first_half');
   assert.equal(market.semantics?.resolution.overtime, 'excluded');
   assert.equal(market.semantics?.outcomeMeanings[1]?.kind, 'rejection');
-  assert.equal(market.outcomes[0]?.clobTokenId, '123456');
-  assert.equal(market.outcomes[0]?.comboPositionId, '999111');
+  assert.equal(market.protocolVersion, 'v2');
+  assert.equal(market.outcomes[0]?.clobTokenId, positions[0]);
+  assert.equal(market.outcomes[0]?.comboPositionId, positions[0]);
   assert.equal(market.comboStatus, 'enabled');
 });
 

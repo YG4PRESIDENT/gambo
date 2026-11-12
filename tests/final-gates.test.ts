@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { workerReadiness } from '../src/lib/server/readiness/infrastructure';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { provisioningReviewSchema, setupApprovalCalls, SETUP_ACKNOWLEDGEMENT, clobCredentialTypedData, validateProvisioningChallenge } from '@gambo/core/wallet-provisioning';
+import { provisioningReviewSchema, setupApprovalCalls, SETUP_ACKNOWLEDGEMENT, DUAL_V2_SETUP_ACKNOWLEDGEMENT, clobCredentialTypedData, validateProvisioningChallenge } from '@gambo/core/wallet-provisioning';
 import { walletBatchSchema } from '@gambo/core/wallet-actions';
 import { verifySetupSignature, prepareSetupApprovalBatch, submitSetup } from '../src/lib/server/accounts/provision-sdk';
 import { encryptProvisionAuth, decryptProvisionAuth, encryptL2Credentials, decryptL2Credentials } from '../src/lib/server/accounts/credentials';
@@ -119,7 +119,7 @@ test('pinned SDK setup uses real WALLET-CREATE and captures bounded Batch withou
  const originalFetch=globalThis.fetch,keys=['POLY_BUILDER_API_KEY','POLY_BUILDER_SECRET','POLY_BUILDER_PASSPHRASE'] as const,old=Object.fromEntries(keys.map((k)=>[k,process.env[k]]));
  process.env.POLY_BUILDER_API_KEY=crypto.randomUUID();process.env.POLY_BUILDER_SECRET=Buffer.alloc(32,5).toString('base64');process.env.POLY_BUILDER_PASSPHRASE='FIXTURE-NOT-PROVIDER-ACCESS';
  try{
-  const now=Date.now(),base={id:crypto.randomUUID(),ownerId:crypto.randomUUID(),ownerDid:'did:privy:recorded-sdk-fixture',walletId:crypto.randomUUID(),ownerEoa:owner,depositWallet:wallet,chainId:137,phase:'APPROVALS',allowanceUnits:'20000000',issuedAt:new Date(now).toISOString(),expiresAt:new Date(now+120000).toISOString(),sponsorshipApprovalId:'FIXTURE',assessmentId:crypto.randomUUID(),acknowledgement:SETUP_ACKNOWLEDGEMENT,calls:setupApprovalCalls('20000000'),credentialNonce:null,credentialTimestamp:null};
+  const now=Date.now(),base={id:crypto.randomUUID(),ownerId:crypto.randomUUID(),ownerDid:'did:privy:recorded-sdk-fixture',walletId:crypto.randomUUID(),ownerEoa:owner,depositWallet:wallet,chainId:137,phase:'APPROVALS',allowanceUnits:'20000000',issuedAt:new Date(now).toISOString(),expiresAt:new Date(now+120000).toISOString(),sponsorshipApprovalId:'FIXTURE',assessmentId:crypto.randomUUID(),approvalVersion:'dual-v2',acknowledgement:DUAL_V2_SETUP_ACKNOWLEDGEMENT,calls:setupApprovalCalls('20000000','dual-v2'),credentialNonce:null,credentialTimestamp:null};
   let writes=0,reads=0;
   globalThis.fetch=async(input,init)=>{const request=new Request(input,init),url=new URL(request.url);assert.equal(url.origin,'https://relayer-v2.polymarket.com');
    if(request.method==='GET'){reads++;assert.equal(url.pathname,'/v1/account/transactions/params');assert.equal(url.searchParams.get('type'),'WALLET');return Response.json({address:owner,nonce:'7'});}

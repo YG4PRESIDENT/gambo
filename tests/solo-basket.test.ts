@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import {privateKeyToAccount,generatePrivateKey} from 'viem/accounts';
-import {encodeAbiParameters,encodeEventTopics} from 'viem';
+import {encodeAbiParameters,encodeEventTopics,erc20Abi,erc1155Abi} from 'viem';
+import {walletSetupRequirements} from '../src/lib/server/accounts/wallet';
 import type {SupabaseClient} from '@supabase/supabase-js';
 import {createDraft} from '@gambo/core/bets';
 import {catalogEventSchema} from '@gambo/core/markets';
@@ -29,25 +30,26 @@ async function fixture(){
  const deposit=deriveDepositWalletCandidates(signer.address).candidates.beacon;
  const credentials={key:crypto.randomUUID(),secret:Buffer.from('recorded-fixture-only').toString('base64'),passphrase:'recorded-fixture'};
  const wallet={id:crypto.randomUUID(),ownerId:actor.id,ownerEoa:signer.address,depositWallet:deposit,credentials};
+ const tokens=[0,1,2].map(i=>((1n<<40n)+123456n+BigInt(i)).toString());
  const posts:{token:string;body:Record<string,unknown>}[]=[];let lostToken='',rejectToken='';
  const transport:typeof fetch=async(input,init)=>{
   const req=new Request(input,init),url=new URL(req.url),reply=(x:unknown)=>Response.json(x);
   if(url.pathname==='/auth/api-keys')return reply({apiKeys:[credentials.key]});
   if(url.pathname==='/deployed')return reply({deployed:true});
   if(url.pathname.startsWith('/markets-by-token/'))return reply({condition_id:condition});
-  if(url.pathname.startsWith('/clob-markets/'))return reply({fd:{r:0.02,e:1},mts:0.01,nr:false,t:['123456','123457','123458'].map(t=>({t,o:'Recorded yes'}))});
+  if(url.pathname.startsWith('/clob-markets/'))return reply({fd:{r:0.02,e:1},mts:0.01,nr:false,t:tokens.map(t=>({t,o:'Recorded yes'}))});
   if(url.pathname.startsWith('/fees/builder-fees/'))return reply({builder_maker_fee_rate_bps:0,builder_taker_fee_rate_bps:100});
   if(url.pathname==='/book')return reply({market:condition,asset_id:url.searchParams.get('token_id'),timestamp:String(Date.now()-5),bids:[{price:'0.5',size:'100'}],asks:[{price:'0.5',size:'100'}],min_order_size:'5',tick_size:'0.01',neg_risk:false,hash:'e'.repeat(40)});
   if(url.pathname==='/order'){
    assert.ok(req.headers.get('POLY_SIGNATURE'));const body=await req.json(),token=body.order.tokenId;posts.push({token,body});
    if(token===lostToken)throw new TypeError('RECORDED lost original acknowledgement');
    if(token===rejectToken)return reply({success:false,errorMsg:"order couldn't be fully filled. FOK orders are fully filled or killed.",orderID:'',makingAmount:'',takingAmount:'',status:'unmatched',tradeIDs:[],transactionsHashes:[]});
-   return reply({success:true,errorMsg:'',orderID:`0x${Number(token).toString(16).padStart(64,'0')}`,status:'matched',makingAmount:'1',takingAmount:'2',tradeIDs:[],transactionsHashes:[]});
+   return reply({success:true,errorMsg:'',orderID:`0x${BigInt(token).toString(16).padStart(64,'0')}`,status:'matched',makingAmount:'1',takingAmount:'2',tradeIDs:[],transactionsHashes:[]});
   }
   throw new Error(`Unrecorded SDK request ${req.method} ${url.pathname}`);
  };
  const event=catalogEventSchema.parse({id:'101',title:'Recorded NFL fixture',slug:'recorded',competition:'nfl',sport:'american-football',startsAt:null,live:true,volume:0,
-  markets:[0,1,2].map(i=>({id:String(1001+i),eventId:'101',question:`Recorded exact leg ${i}`,slug:`fixture-${i}`,marketType:'moneyline',rules:'Recorded exact independent rules',conditionId:condition,groupTitle:null,line:null,clobStatus:'open',comboStatus:'disabled',outcomes:[{index:0,label:'Yes',clobTokenId:String(123456+i),comboPositionId:null,referencePrice:null},{index:1,label:'No',clobTokenId:String(223456+i),comboPositionId:null,referencePrice:null}]}))});
+  markets:[0,1,2].map(i=>({id:String(1001+i),eventId:'101',question:`Recorded exact leg ${i}`,protocolVersion:'v1',slug:`fixture-${i}`,marketType:'moneyline',rules:'Recorded exact independent rules',conditionId:condition,groupTitle:null,line:null,clobStatus:'open',comboStatus:'disabled',outcomes:[{index:0,label:'Yes',clobTokenId:tokens[i],comboPositionId:null,referencePrice:null},{index:1,label:'No',clobTokenId:((1n<<40n)+223456n+BigInt(i)).toString(),comboPositionId:null,referencePrice:null}]}))});
  const fact=(action:FinancialAssessment['action']):FinancialAssessment=>({ownerId:actor.id,action,decision:'allow',route:'polymarket-global',country:'AR',usState:null,purposes:['buy','read_execution'],providerEvidenceRef:'RECORDED-NOT-PERMISSION',operatorEvidenceRef:'RECORDED',deploymentEvidenceRef:'RECORDED',sanctionsEvidenceRef:'RECORDED',checkedAt:Date.now(),expiresAt:Date.now()+60000,minimumConfirmations:128,sponsorshipApprovalId:'RECORDED',feePolicy:{sourceRef:'RECORDED',rounding:'aggregate-ceil-collateral',builderRounding:'floor-bps-of-collateral'}});
  const policy={async assess(_actor:unknown,action:FinancialAssessment['action']){return fact(action);},async assessOpen(){return {ownerId:actor.id,action:'open' as const,decision:'allow' as const,source:'server-policy-adapter' as const,checkedAt:Date.now(),expiresAt:Date.now()+60000};}};
  const receipts:BasketReceipt[]=[];
@@ -56,13 +58,16 @@ async function fixture(){
  const ports=createNodeQuotePorts(fakeDb,{policy,session:()=>session(),loadEvent:async()=>event});
  const draft=createDraft({mode:'basket',text:'Recorded independent picks',budgetUnits:'30000001',legs:event.markets.map(m=>({eventId:'101',marketId:m.id,outcomeIndex:0})),weightsBps:[3334,3333,3333]},actor.id);
  const context:QuoteCreationContext={actor,wallet,draft,builderCode:builder,now:Date.now()};
- return {actor,wallet,signer,posts,receipts,context,session,ports,lose:(token:string)=>{lostToken=token;},reject:(token:string)=>{rejectToken=token;}};
+ return {actor,wallet,signer,tokens,posts,receipts,context,session,ports,lose:(token:string)=>{lostToken=token;},reject:(token:string)=>{rejectToken=token;}};
 }
 function canonicalFills(record:ChallengeRecord){
  const r=record.challenge.review,o=r.order,hash=`0x${BigInt(o.tokenId).toString(16).padStart(64,'0')}`;
  const topics=encodeEventTopics({abi:orderFilledAbi,eventName:'OrderFilled',args:{orderHash:executionReferences(record).orderDigest as `0x${string}`,maker:r.depositWallet as `0x${string}`,taker:`0x${'1'.repeat(40)}`}}).map(t=>{if(typeof t!=='string')throw new Error('Exact topic required');return t;});
  const data=encodeAbiParameters([{type:'uint8'},{type:'uint256'},{type:'uint256'},{type:'uint256'},{type:'uint256'},{type:'bytes32'},{type:'bytes32'}],[0,BigInt(o.tokenId),BigInt(o.makerAmount),BigInt(o.takerAmount),BigInt(o.makerAmount)/100n,builder as `0x${string}`,o.metadata as `0x${string}`]);
- return decodeConfirmedBuyFills({review:r,orderDigest:executionReferences(record).orderDigest,transactionHash:hash,builderBps:100n,builderRounding:'floor-bps-of-collateral',logs:[{address:r.exchange,topics,data,logIndex:4}]});
+ const c=walletSetupRequirements().contracts,toTopics=(x:Parameters<typeof encodeEventTopics>[0])=>encodeEventTopics(x).map(t=>{if(typeof t!=='string')throw new Error('Exact topic required');return t;});
+ const movements=[{address:c.collateralToken,topics:toTopics({abi:erc20Abi,eventName:'Transfer',args:{from:r.depositWallet as `0x${string}`,to:r.exchange as `0x${string}`}}),data:encodeAbiParameters([{type:'uint256'}],[BigInt(o.makerAmount)+BigInt(o.makerAmount)/100n]),logIndex:1},
+  {address:c.conditionalTokens,topics:toTopics({abi:erc1155Abi,eventName:'TransferSingle',args:{operator:r.exchange as `0x${string}`,from:r.exchange as `0x${string}`,to:r.depositWallet as `0x${string}`}}),data:encodeAbiParameters([{type:'uint256'},{type:'uint256'}],[BigInt(o.tokenId),BigInt(o.takerAmount)]),logIndex:2}];
+ return decodeConfirmedBuyFills({review:r,orderDigest:executionReferences(record).orderDigest,transactionHash:hash,builderBps:100n,builderRounding:'floor-bps-of-collateral',logs:[...movements,{address:r.exchange,topics,data,logIndex:4}]});
 }
 
 test('Solo Basket: actual migration claims, exact SDK envelopes, signatures, partial receipts, unknown locks and original-only recovery',async()=>{
@@ -107,7 +112,7 @@ test('Solo Basket: actual migration claims, exact SDK envelopes, signatures, par
   const swapped=structuredClone(review);swapped.children.reverse();assert.throws(()=>validateReviewedBasket(swapped,produced.quote,f.signer.address));
   await assert.rejects(bridge.execute(request,f.actor,review.id,[signed[1]!,signed[0]!,signed[2]!]));
   assert.equal((await db.query<{value:boolean}>('select public.gambo_claim_signature($1,$2) value',[review.children[0]!.challenge.id,f.actor.id])).rows[0]!.value,false,'no standalone BUY bypass');
-  f.reject('123457');f.lose('123458');
+  f.reject(f.tokens[1]!);f.lose(f.tokens[2]!);
   const results=await Promise.all([bridge.execute(request,f.actor,review.id,signed),bridge.execute(request,f.actor,review.id,signed)]);
   assert.equal(f.posts.length,3,'race claims each original at most once');assert.ok(results.every(r=>r.mayResubmit===false));
   assert.equal(new Set(f.posts.map(p=>p.token)).size,3);
@@ -148,7 +153,7 @@ test('Solo Basket: actual migration claims, exact SDK envelopes, signatures, par
   await assert.rejects(db.query('select public.gambo_lease_basket_children($1,$2,6)',[review.id,f.actor.id]),/Invalid Basket recovery bound/);
   // New explicit draft: ack loss on child 2 leaves child 3 never POSTed and locked.
   const nextDraft=createDraft(f.context.draft.input,f.actor.id),next=await persist({...f.context,draft:nextDraft,now:Date.now()});
-  f.reject('');f.lose('123457');const nextReview=await bridge.prepare(request,f.actor,next.quote.id);
+  f.reject('');f.lose(f.tokens[1]!);const nextReview=await bridge.prepare(request,f.actor,next.quote.id);
   const nextSignatures=await signReviewedBasket(nextReview,next.quote,f.signer.address,c=>requestReviewedSignature(c,c.review,f.signer.address,async({params})=>f.signer.signTypedData(JSON.parse(params[1]))),()=>true);
   const before=f.posts.length;await bridge.execute(request,f.actor,nextReview.id,nextSignatures);assert.equal(f.posts.length-before,2);
   const interrupted=(await store.load(nextReview.id,f.actor.id))!;assert.equal(interrupted.records[2]!.state,'submitting');

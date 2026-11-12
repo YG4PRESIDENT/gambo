@@ -21,10 +21,10 @@ function fixture() {
     wallet: { id: walletId, ownerId, ownerEoa: `0x${'3'.repeat(40)}`, depositWallet: walletAddress, credentials: { key: 'fixture', secret: 'fixture', passphrase: 'fixture' } } };
   const event = catalogEventSchema.parse({ id: '101', title: 'Fixture A vs B', slug: 'fixture', competition: 'nfl', sport: 'american-football',
     startsAt: null, live: true, volume: 0, markets: [{ id: '1001', eventId: '101', question: 'Fixture opponent total over 20.5?', slug: 'total', marketType: 'total',
-      rules: 'Exact fixture opponent total including overtime.', conditionId, groupTitle: null, line: '20.5', clobStatus: 'open', comboStatus: 'unknown',
-      outcomes: [{ index: 0, label: 'Yes', clobTokenId: '123456', comboPositionId: null, referencePrice: '0.01' },
-        { index: 1, label: 'No', clobTokenId: '654321', comboPositionId: null, referencePrice: '0.99' }] }] });
-  const snapshot: SingleQuoteSnapshot = { assetId: '123456', conditionId, hash: 'fixture-book', observedAt: new Date(now - 100).toISOString(),
+      rules: 'Exact fixture opponent total including overtime.', protocolVersion: 'v1', conditionId, groupTitle: null, line: '20.5', clobStatus: 'open', comboStatus: 'unknown',
+      outcomes: [{ index: 0, label: 'Yes', clobTokenId: '1099511751232', comboPositionId: null, referencePrice: '0.01' },
+        { index: 1, label: 'No', clobTokenId: '1099512282097', comboPositionId: null, referencePrice: '0.99' }] }] });
+  const snapshot: SingleQuoteSnapshot = { assetId: '1099511751232', negRisk: false, conditionId, hash: 'fixture-book', observedAt: new Date(now - 100).toISOString(),
     expiresAt: new Date(now + 20_000).toISOString(), tickSize: '0.01', minOrderSize: '5', asks: [{ price: '0.5', size: '20' }, { price: '0.4', size: '10' }],
     fees: { sourceRef: 'fixture-only-verified-terms', validUntil: new Date(now + 10_000).toISOString(), platformRate: '0.02', platformExponent: 1,
       builderTakerBps: '100', rounding: 'aggregate-ceil-collateral' } };
@@ -34,7 +34,7 @@ function fixture() {
     account: { signer: context.wallet.ownerEoa, wallet: walletAddress, signerType: SignerType.OWNER, walletType: WalletType.DEPOSIT_WALLET },
     clob: { async get(path: string) {
       if (path.startsWith('/markets-by-token/')) return conditionId;
-      if (path.startsWith('/clob-markets/')) return { tokens: [{ assetId: '123456' }, { assetId: '654321' }], tickSize: 0.01, negRisk: false, feeInfo: { rate: 0.02, exponent: 1 } };
+      if (path.startsWith('/clob-markets/')) return { tokens: [{ assetId: '1099511751232' }, { assetId: '1099512282097' }], tickSize: 0.01, negRisk: false, feeInfo: { rate: 0.02, exponent: 1 } };
       if (path.startsWith('/fees/builder-fees/')) return { maker: 0, taker: 0.01 }; // SDK-normalized 100 bps
       throw new Error(`Unexpected fixture path: ${path}`);
     } },
@@ -97,7 +97,7 @@ test('Basket child port preserves the actual Basket revision and exact allocatio
   assert.equal(child.execution.budgetUnits, '10000000');
   if (child.execution.plan.route !== 'clob' || child.execution.plan.kind !== 'market' || child.execution.plan.request.side !== 'BUY') throw new Error('Expected FOK BUY child');
   assert.equal(child.execution.plan.request.maxSpend, '9.999358');
-  assert.equal(child.assetId, '123456');
+  assert.equal(child.assetId, '1099511751232');
 });
 
 test('quote creation body is immutable references only; caller prices and token IDs fail', () => {

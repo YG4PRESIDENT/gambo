@@ -8,7 +8,7 @@ import { requestWalletActionSignature } from '@gambo/core/wallet-actions';
 import { requestProvisioningSignature } from '@gambo/core/wallet-provisioning';
 import { AdapterProvider, resolveOwnedFundingPlan, type WalletAdapter, type FundingAdapter, type FundingPlanResolver } from './context';
 
-function WebBridge({ children, resolveFundingPlan }: { children: ReactNode; resolveFundingPlan?: FundingPlanResolver }) {
+function WebBridge({ children, resolveFundingPlan, existingOnly = false }: { children: ReactNode; resolveFundingPlan?: FundingPlanResolver; existingOnly?: boolean }) {
   const privy = usePrivy();
   const { wallets, ready } = useWallets();
   const { depositFunds } = useDepositFunds();
@@ -38,6 +38,7 @@ function WebBridge({ children, resolveFundingPlan }: { children: ReactNode; reso
     signerStatus: !privy.ready || !ready ? 'initializing' : !privy.authenticated ? 'signed-out' : !embedded ? 'wallet-missing' : recoveryRequired === identity ? 'recovery-required' : connected === identity ? 'connected' : 'connection-required',
     async ensurePersonalWallet() { await providerForOwner(); },
     async createPersonalWallet() {
+      if (existingOnly) throw new Error('Recover the original canary wallet; a replacement signer is forbidden.');
       if (!privy.ready || !ready || !privy.authenticated) throw new Error('Sign in before creating your personal wallet.');
       if (embedded) throw new Error('Recover the existing personal wallet; do not create another.');
       assertCurrentSession(); await createWallet();
@@ -87,8 +88,8 @@ function WebBridge({ children, resolveFundingPlan }: { children: ReactNode; reso
   };
   return <AdapterProvider wallet={wallet} funding={funding}>{children}</AdapterProvider>;
 }
-export function WalletProvider({ children, resolveFundingPlan }: { children: ReactNode; resolveFundingPlan?: FundingPlanResolver }) {
+export function WalletProvider({ children, resolveFundingPlan, existingOnly = false }: { children: ReactNode; resolveFundingPlan?: FundingPlanResolver; existingOnly?: boolean }) {
   const appId = process.env.EXPO_PUBLIC_PRIVY_APP_ID;
   if (!appId) return <>{children}</>;
-  return <PrivyProvider appId={appId} config={{ defaultChain: polygon, supportedChains: [polygon], embeddedWallets: { ethereum: { createOnLogin: 'users-without-wallets' }, showWalletUIs: false } }}><WebBridge resolveFundingPlan={resolveFundingPlan}>{children}</WebBridge></PrivyProvider>;
+  return <PrivyProvider appId={appId} config={{ defaultChain: polygon, supportedChains: [polygon], embeddedWallets: { ethereum: { createOnLogin: existingOnly ? 'off' : 'users-without-wallets' }, showWalletUIs: false } }}><WebBridge resolveFundingPlan={resolveFundingPlan} existingOnly={existingOnly}>{children}</WebBridge></PrivyProvider>;
 }

@@ -32,7 +32,7 @@ async function venue() {
   const providerRef = crypto.randomUUID(), hash = `0x${'a'.repeat(64)}`;
   const requests: Request[] = [], posts: unknown[] = [];
   let lost = false, deployed = true, confirmed = false;
-  const positionId = BigInt(`0x03${'12'.repeat(30)}00`).toString();
+  const positionId = BigInt(`0x03${'12'.repeat(16)}${'0'.repeat(28)}00`).toString();
   const transport: typeof fetch = async (input, init) => {
     const request = new Request(input, init), url = new URL(request.url); requests.push(request);
     const reply = (json: unknown) => Response.json(json);

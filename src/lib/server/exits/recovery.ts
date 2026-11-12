@@ -5,7 +5,7 @@ import { decodeEventLog } from 'viem';
 import { z } from '@gambo/core/validation';
 import { sellFillSchema,type SellFill } from '@gambo/core/sell-signing';
 import { createFinancialPolicy } from '../security/financial-policy';
-import { orderFilledAbi,readCanonicalOrderReceipt,type OrderReceiptLog } from '../operations/order-receipts';
+import { assertReceiptPositionTransfers,orderFilledAbi,readCanonicalOrderReceipt,type OrderReceiptLog } from '../operations/order-receipts';
 import { sellRecord,type SellRecord } from './runtime';
 
 export function decodeConfirmedSellFills(record:SellRecord,transactionHash:string,logs:readonly OrderReceiptLog[]):SellFill[]{
@@ -20,13 +20,15 @@ export function decodeConfirmedSellFills(record:SellRecord,transactionHash:strin
     const value=event.args;if(value.orderHash.toLowerCase()!==record.signing_digest.toLowerCase())continue;
     if(value.side!==1||value.maker.toLowerCase()!==quote.depositWallet.toLowerCase()||value.tokenId.toString()!==order.tokenId
       ||value.builder.toLowerCase()!==order.builder.toLowerCase()||value.metadata.toLowerCase()!==order.metadata.toLowerCase()
-      ||value.makerAmountFilled<=0n||value.takerAmountFilled<=0n||value.takerAmountFilled*BigInt(order.makerAmount)<value.makerAmountFilled*BigInt(order.takerAmount))throw new Error('Receipt changed exact SELL semantics');
+      ||value.makerAmountFilled<=0n||value.takerAmountFilled<=0n||value.takerAmountFilled<value.makerAmountFilled*BigInt(order.takerAmount)/BigInt(order.makerAmount))throw new Error('Receipt changed exact SELL semantics');
     const builder=value.takerAmountFilled*bps/10000n;
     if(value.fee<builder||value.fee>=value.takerAmountFilled)throw new Error('Actual SELL fees do not reconcile');
     result.push({id:`137:${transactionHash.toLowerCase()}:${log.logIndex}`,positionId:order.tokenId,quantityUnits:value.makerAmountFilled.toString(),
       grossReceiveUnits:value.takerAmountFilled.toString(),platformFeeUnits:(value.fee-builder).toString(),builderFeeUnits:builder.toString(),
       netReceiveUnits:(value.takerAmountFilled-value.fee).toString(),transactionHash});
   }
+  if(result.length)assertReceiptPositionTransfers({exchange:prepared.typedData.domain.verifyingContract,wallet:quote.depositWallet,
+    tokenId:order.tokenId,side:'SELL',quantity:result.reduce((sum,fill)=>sum+BigInt(fill.quantityUnits),0n),logs});
   return result;
 }
 export function reconcileSellFills(record:SellRecord,raw:unknown){
@@ -41,7 +43,7 @@ export function reconcileSellFills(record:SellRecord,raw:unknown){
     size+=BigInt(fill.quantityUnits);net+=BigInt(fill.netReceiveUnits);platform+=BigInt(fill.platformFeeUnits);builder+=BigInt(fill.builderFeeUnits);
   }
   if(size>BigInt(quote.sizeUnits)||platform>BigInt(quote.venueFeeUnits)||builder>BigInt(quote.builderFeeUnits)
-    ||net*BigInt(quote.sizeUnits)<BigInt(quote.netReceiveUnits)*size)throw new Error('SELL receipt exceeds reviewed size/fees or falls below minimum proceeds');
+    ||net<BigInt(quote.netReceiveUnits)*size/BigInt(quote.sizeUnits))throw new Error('SELL receipt exceeds reviewed size/fees or falls below minimum proceeds');
   const state=size===BigInt(quote.sizeUnits)?'filled':size>0n?'partially_filled':record.state==='submitted'?'submitted':'unknown';
   return {state,result:{...record.result,fills,balanceCredited:false,mayResubmit:false}} as const;
 }

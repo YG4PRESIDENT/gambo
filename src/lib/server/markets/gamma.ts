@@ -1,6 +1,6 @@
 import { z } from '@gambo/core/validation';
 import { catalogEventSchema, clobTokenIdSchema, comboPositionIdSchema, isPhaseOneCompetition,
-  PHASE_ONE_COMPETITIONS, providerIdSchema, referencePriceSchema, type CatalogEvent, type PhaseOneCompetition } from '../../domain/markets';
+  PHASE_ONE_COMPETITIONS, providerIdSchema, referencePriceSchema, marketProtocolVersionSchema, tradingIdMatchesProtocol, type CatalogEvent, type PhaseOneCompetition } from '../../domain/markets';
 
 import { normalizeMarketSemantics } from './semantics';
 
@@ -11,7 +11,7 @@ const rawMarketSchema = z.object({
   description: z.string().nullish(), sportsMarketType: z.string().nullish(), groupItemTitle: z.string().nullish(),
   conditionId: z.string().nullish(), line: z.union([z.number().finite(), z.string()]).nullish(),
   outcomes: z.unknown(), outcomePrices: z.unknown().optional(), clobTokenIds: z.unknown().optional(),
-  positionIds: z.unknown().optional(), comboStatus: z.string().nullish(),
+  positionIds: z.unknown().optional(), comboStatus: z.string().nullish(), version: marketProtocolVersionSchema,
 });
 const rawEventSchema = z.object({
   id: providerIdSchema, title: z.string().min(1), slug: z.string().min(1), active: z.boolean(), closed: z.boolean(),
@@ -45,16 +45,24 @@ export function normalizeGammaEvent(raw: unknown, context: CompetitionContext): 
     const outcomes = stringArray(market.outcomes);
     if (outcomes.length < 2 || outcomes.some((label) => !label.trim()) || new Set(outcomes).size !== outcomes.length) continue;
     const prices = stringArray(market.outcomePrices);
-    const tokens = stringArray(market.clobTokenIds);
+    // Select by explicit version EVEN when both fields exist. Never fall back.
+    const tokens = market.version === 'v1' && typeof market.clobTokenIds === 'string' ? stringArray(market.clobTokenIds)
+      : market.version === 'v2' && Array.isArray(market.positionIds) ? stringArray(market.positionIds) : [];
     const positions = stringArray(market.positionIds);
-    const validTokens = tokens.length === outcomes.length && new Set(tokens).size === tokens.length && tokens.every((id) => clobTokenIdSchema.safeParse(id).success);
-    const validPositions = positions.length === outcomes.length && new Set(positions).size === positions.length && positions.every((id) => comboPositionIdSchema.safeParse(id).success);
+    const validTokens = tokens.length === outcomes.length && new Set(tokens).size === tokens.length
+      && tokens.every((id) => tradingIdMatchesProtocol(id, market.version));
+    if (!validTokens) continue;
+    // Combo legs must be actual V2 positions; a stale secondary field on V1
+    // does not authorize changing the selected outcome's asset ledger.
+    const validPositions = market.version === 'v2' && positions.length === outcomes.length && new Set(positions).size === positions.length
+      && positions.every((id) => comboPositionIdSchema.safeParse(id).success && tradingIdMatchesProtocol(id, 'v2'));
     const status = market.comboStatus;
     const comboStatus = status === 'disabled' || status === 'pending' ? status : status === 'enabled' && validPositions ? 'enabled' : 'unknown';
     const normalized: CatalogEvent['markets'][number] = {
       id: market.id, eventId: event.id, question: market.question, slug: market.slug || event.slug,
       marketType: market.sportsMarketType || 'unknown', rules: market.description || null,
-      conditionId: /^0x[\da-fA-F]{64}$/.test(market.conditionId ?? '') ? market.conditionId! : null,
+      protocolVersion: market.version,
+      conditionId: /^0x(?:[\da-fA-F]{62}|[\da-fA-F]{64})$/.test(market.conditionId ?? '') ? market.conditionId! : null,
       groupTitle: market.groupItemTitle || null, line: market.line == null ? null : String(market.line),
       clobStatus: market.acceptingOrders && market.enableOrderBook && validTokens ? 'open' : 'paused', comboStatus,
       outcomes: outcomes.map((label, index) => ({

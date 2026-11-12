@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { readdir,readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import { generatePrivateKey,privateKeyToAccount } from 'viem/accounts';
-import { encodeAbiParameters,encodeEventTopics } from 'viem';
+import { encodeAbiParameters,encodeEventTopics,erc1155Abi } from 'viem';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createDraft } from '@gambo/core/bets';
 import { catalogEventSchema } from '@gambo/core/markets';
 import { requestReviewedSignature,orderTypedDataSchema } from '@gambo/core/signing';
 import { ownedPositionSchema } from '@gambo/core/portfolio';
 import { requestSellSignature } from '@gambo/core/sell-signing';
+import { walletSetupRequirements } from '../src/lib/server/accounts/wallet';
 import { deriveDepositWalletCandidates } from '../src/lib/server/accounts/sdk-setup';
 import { createSDKSession,prepareSDKOrder,submitSDKClob,submitOriginalComboEnvelope,comboAcceptancePayload } from '../src/lib/server/trading/sdk-signing';
 import { createNodeQuotePorts } from '../src/lib/server/trading/node-quotes';
@@ -50,10 +51,13 @@ async function fixture(){
     if(url.pathname==='/auth/api-keys')return reply({apiKeys:[credentials.key]});
     if(url.pathname==='/deployed'){assert.equal(url.searchParams.get('type'),'WALLET');assert.equal(url.searchParams.get('address')?.toLowerCase(),deposit.toLowerCase());return reply({deployed:true});}
     if(url.pathname.startsWith('/markets-by-token/'))return reply({condition_id:conditionId});
-    if(url.pathname.startsWith('/clob-markets/'))return reply({...(omitFees?{}:{fd:{r:0.02,e:1}}),mts:0.01,nr:false,t:[{t:'123456',o:'Yes'},{t:'654321',o:'No'}]});
+    if(url.pathname.startsWith('/clob-markets/'))return reply({...(omitFees?{}:{fd:{r:0.02,e:1}}),mts:0.01,nr:false,t:positions.flatMap(t=>[{t,o:'Yes'},{t:String(BigInt(t)+1n),o:'No'}])});
     if(url.pathname.startsWith('/fees/builder-fees/'))return reply({builder_maker_fee_rate_bps:0,builder_taker_fee_rate_bps:100});
-    if(url.pathname==='/book')return reply({market:conditionId,asset_id:'123456',timestamp:String(Date.now()-10),
+    if(url.pathname==='/book')return reply({market:conditionId,asset_id:url.searchParams.get('token_id'),timestamp:String(Date.now()-10),
       bids:[{price:'0.5',size:'100'}],asks:[{price:'0.5',size:'100'}],min_order_size:'5',tick_size:'0.01',neg_risk:false,hash:'e'.repeat(40)});
+    if(url.pathname==='/v2/tokens')return reply({data:(url.searchParams.get('token_id')??'').split(',').filter(Boolean).map(id=>({token_id:id,condition_id:conditionId,structural_condition_id:null,module:id===combo.positionIds[0]||id===combo.positionIds[1]?'combo':'binary',outcome_index:0,clob_index:0,outcome:'Yes',opposite_token_id:null,resolved:false,final_price:null,title:'Recorded only',market_slug:null,closed:false,neg_risk:false,neg_risk_market_id:null,question_index:null,event_id:101,event_slug:null}))});
+    if(url.pathname==='/balance-allowance/update')return new Response(null,{status:200});
+    if(url.pathname==='/balance-allowance')return reply({balance:'100000000',allowances:{[walletSetupRequirements().contracts.exchangeV3]:'100000000'}});
     if(url.pathname==='/v1/builder/rfq/requests'){
       assert.ok(request.headers.get('POLY_SIGNATURE'));assert.ok(request.headers.get('POLY_BUILDER_SIGNATURE'));
       const body=await request.json();posts.push({path:url.pathname,body});
@@ -82,9 +86,9 @@ async function fixture(){
     async assessOpen(){const proof=fact(ownerId);return {ownerId,action:'open' as const,decision:'allow' as const,checkedAt:proof.checkedAt,expiresAt:proof.expiresAt,source:'server-policy-adapter' as const};}};
   const db={from(table:string){assert.equal(table,'gambo_combo_quote_evidence');return {async insert(row:unknown){evidence.push(row);return {error:null};}};}} as unknown as SupabaseClient;
   const event=catalogEventSchema.parse({id:'101',title:'Explicit NFL fixture',slug:'fixture',competition:'nfl',sport:'american-football',startsAt:null,live:true,volume:0,
-    markets:[0,1].map((index)=>({id:String(1001+index),eventId:'101',question:`Exact fixture ${index}`,slug:`fixture-${index}`,marketType:'moneyline',rules:'Original exact rules',conditionId,groupTitle:null,line:null,
-      clobStatus:'open',comboStatus:'enabled',outcomes:[{index:0,label:'Yes',clobTokenId:'123456',comboPositionId:positions[index],referencePrice:'0.01'},
-        {index:1,label:'No',clobTokenId:'654321',comboPositionId:(BigInt(positions[index]!)+1n).toString(),referencePrice:'0.99'}]}))});
+    markets:[0,1].map((index)=>({id:String(1001+index),eventId:'101',question:`Exact fixture ${index}`,slug:`fixture-${index}`,marketType:'moneyline',rules:'Original exact rules',protocolVersion:'v2',conditionId,groupTitle:null,line:null,
+      clobStatus:'open',comboStatus:'enabled',outcomes:[{index:0,label:'Yes',clobTokenId:positions[index],comboPositionId:positions[index],referencePrice:'0.01'},
+        {index:1,label:'No',clobTokenId:String(BigInt(positions[index]!)+1n),comboPositionId:(BigInt(positions[index]!)+1n).toString(),referencePrice:'0.99'}]}))});
   function context(mode:'single'|'combo'):QuoteCreationContext{
     const draft=createDraft({mode,text:'Explicit fixture only',budgetUnits:'20000001',legs:event.markets.slice(0,mode==='single'?1:2).map((market)=>({eventId:event.id,marketId:market.id,outcomeIndex:0}))},ownerId);
     return {actor,wallet,draft,builderCode,now:Date.now()};
@@ -134,8 +138,8 @@ test('SDK original BUY and SELL RFQ signatures use endpoint-specific HMAC auth a
 });
 
 async function sellFixture(f:Awaited<ReturnType<typeof fixture>>,kind:'clob'|'combo'){
-  const observedAt=new Date().toISOString(),asset=kind==='clob'?{kind:'clob' as const,tokenId:'123456',conditionId}:{kind:'combo' as const,positionId:f.combo.positionIds[0]};
-  const position=ownedPositionSchema.parse({key:kind==='clob'?'clob:123456':`combo:${f.combo.positionIds[0]}`,ownerId:f.actor.id,walletId:f.wallet.id,depositWallet:f.wallet.depositWallet,
+  const observedAt=new Date().toISOString(),asset=kind==='clob'?{kind:'clob' as const,tokenId:f.positions[0]!,conditionId}:{kind:'combo' as const,positionId:f.combo.positionIds[0]};
+  const position=ownedPositionSchema.parse({key:kind==='clob'?`clob:${f.positions[0]}`:`combo:${f.combo.positionIds[0]}`,ownerId:f.actor.id,walletId:f.wallet.id,depositWallet:f.wallet.depositWallet,
     asset,label:'Explicit owned-unit fixture, not a provider balance',mode:kind==='combo'?'combo':null,draftRevisionId:null,ownedUnits:'20000000',reservedUnits:'0',availableUnits:'20000000',
     costBasisUnits:null,costBasisMethod:'unknown',indicativeValueUnits:null,observedAt,resolution:{state:'unknown',observedAt,sourceRef:null}});
   const result=await createSDKSellQuote({session:await f.session(true,true),position,sizeUnits:'20000000',ownerEoa:f.wallet.ownerEoa,builderCode,
@@ -169,6 +173,13 @@ function receiptLog(record:ChallengeRecord,side:0|1,making:bigint,taking:bigint,
   return {address:record.challenge.review.exchange,topics,logIndex:4,data:encodeAbiParameters([{type:'uint8'},{type:'uint256'},{type:'uint256'},{type:'uint256'},{type:'uint256'},{type:'bytes32'},{type:'bytes32'}],
     [side,BigInt(record.challenge.review.order.tokenId),making,taking,fee,builderCode as `0x${string}`,record.challenge.review.order.metadata as `0x${string}`])};
 }
+function receiptMovement(record:ChallengeRecord,side:0|1,units:bigint){
+  const r=record.challenge.review,c=walletSetupRequirements().contracts;
+  const from=(side===0?r.exchange:r.depositWallet) as `0x${string}`,to=(side===0?r.depositWallet:r.exchange) as `0x${string}`;
+  return {address:r.exchange.toLowerCase()===c.exchangeV3.toLowerCase()?c.positionManager:c.conditionalTokens,logIndex:5,
+    topics:encodeEventTopics({abi:erc1155Abi,eventName:'TransferSingle',args:{operator:r.exchange as `0x${string}`,from,to}}).map(t=>{if(typeof t!=='string')throw Error('Exact transfer topic');return t;}),
+    data:encodeAbiParameters([{type:'uint256'},{type:'uint256'}],[BigInt(r.order.tokenId),units])};
+}
 async function buyRecord(f:Awaited<ReturnType<typeof fixture>>){
   const context=f.context('single'),produced=await f.ports.factories.single(context);if(produced.mode!=='single')throw new Error('Expected Single');
   const quote=produced.execution,prepared=await prepareSDKOrder(await f.session(),quote.plan);
@@ -182,7 +193,7 @@ test('Data API v2 candidates resolve a lost original BUY only through exact owne
   const f=await fixture(),{record,produced}=await buyRecord(f),order=record.challenge.review.order;
   const making=BigInt(order.makerAmount),taking=BigInt(order.takerAmount),builder=making/100n;
   const log=receiptLog(record,0,making,taking,builder);
-  const fills=decodeConfirmedBuyFills({review:record.challenge.review,orderDigest:executionReferences(record).orderDigest,transactionHash:tx,logs:[log],builderBps:100n,builderRounding:'floor-bps-of-collateral'});
+  const fills=decodeConfirmedBuyFills({review:record.challenge.review,orderDigest:executionReferences(record).orderDigest,transactionHash:tx,logs:[log,receiptMovement(record,0,taking)],builderBps:100n,builderRounding:'floor-bps-of-collateral'});
   assert.equal(fills.length,1);assert.throws(()=>decodeConfirmedBuyFills({review:record.challenge.review,orderDigest:executionReferences(record).orderDigest,transactionHash:tx,logs:[log,log],builderBps:100n,builderRounding:'floor-bps-of-collateral'}),/Duplicate/);
   const db={from(){return {select(){return this;},eq(){return this;},async maybeSingle(){return {error:null,data:{owner_id:f.actor.id,wallet_id:f.wallet.id,payload:produced.execution}};}};}} as unknown as SupabaseClient;
   let receiptReads=0;
@@ -260,7 +271,7 @@ test('SELL receipt recovery is side-specific, bounded and does not treat an ackn
     payload:{challenge:sale.challenge,prepared:sale.prepared},signing_digest:sellOrderDigest(sale.prepared),state:'unknown',result:{}});
   const fakeForTopics={...buy,challenge:{...buy.challenge,review:{...buy.challenge.review,exchange:sale.prepared.typedData.domain.verifyingContract,
     depositWallet:sale.quote.depositWallet,order:{...buy.challenge.review.order,tokenId:sale.prepared.typedData.message.contents.tokenId}}}};
-  const logs=[receiptLog(fakeForTopics,1,20000000n,10000000n,200000n,record.signing_digest)];
+  const logs=[receiptLog(fakeForTopics,1,20000000n,10000000n,200000n,record.signing_digest),receiptMovement(fakeForTopics,1,20000000n)];
   const fills=decodeConfirmedSellFills(record,tx,logs);assert.equal(fills.length,1);assert.equal(fills[0]!.netReceiveUnits,'9800000');
   const outcome=reconcileSellFills(record,fills);assert.equal(outcome.state,'filled');assert.equal(outcome.result.balanceCredited,false);assert.equal(outcome.result.mayResubmit,false);
   assert.throws(()=>reconcileSellFills(record,[{...fills[0]!,quantityUnits:'20000001'}]),/size|proceeds|fees/);

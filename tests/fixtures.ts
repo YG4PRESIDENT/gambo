@@ -33,10 +33,10 @@ export function rawEvent() {
     active: true, closed: false, startTime: '2099-12-31T20:00:00Z', volume: 12_000,
     series: [{ id: '12185' }], sport: { sport: 'nfl' },
     markets: [{
-      id: '1001', question: 'Broncos vs. Chiefs', description: 'Including overtime.',
+      id: '1001', version: 'v1', question: 'Broncos vs. Chiefs', description: 'Including overtime.',
       active: true, closed: false, acceptingOrders: true, enableOrderBook: true,
       sportsMarketType: 'moneyline', outcomes: '["Broncos","Chiefs"]',
-      outcomePrices: '["0.6","0.4"]', clobTokenIds: '["123456","654321"]',
+      outcomePrices: '["0.6","0.4"]', clobTokenIds: '["1099511751232","1099512282097"]',
     }],
   };
 }

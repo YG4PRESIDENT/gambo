@@ -22,6 +22,7 @@
     "./collateral-wrap": "./src/collateral-wrap.ts",
     "./basket-signing": "./src/basket-signing.ts",
     "./wallet-history": "./src/wallet-history.ts",
+    "./live-canary": "./src/live-canary.ts",
     "./cost-basis": "./src/cost-basis.ts",
     "./canonical-inventory": "./src/canonical-inventory.ts",
     "./interpretation": "./src/interpretation.ts",

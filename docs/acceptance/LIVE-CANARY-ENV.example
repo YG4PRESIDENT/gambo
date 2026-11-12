@@ -1,0 +1,57 @@
+# MERGE into ignored root .env.local; do not overwrite existing encryption keys.
+# chmod 600 .env.local. No real values in Git/chat/Expo-public variables.
+# Keep the owned app Sandbox. The canary probes use an isolated live snapshot.
+EXECUTION_ENV=sandbox
+SANDBOX_EXECUTION_MODE=true
+
+# Stage 1: existing accepted hosted project; read schema/hash status only, no migrations.
+SUPABASE_URL=https://<20-character-project-ref>.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=
+GAMBO_CANARY_DATABASE_TARGET=<20-character-project-ref>.supabase.co
+PRIVY_APP_ID=
+# Optional Stage 1 SPKI comparison; REQUIRED for genuine Stage 2/3 owner verification.
+# PRIVY_VERIFICATION_KEY="-----BEGIN PUBLIC KEY-----\n<ES256 public SPKI>\n-----END PUBLIC KEY-----"
+
+# Exact registered bytes32 attribution code versus separate public builder signer EOA.
+POLY_BUILDER_API_KEY=
+POLY_BUILDER_SECRET=
+POLY_BUILDER_PASSPHRASE=
+POLY_BUILDER_CODE=0x<64-hex-characters>
+POLY_BUILDER_ADDRESS=0x<40-hex-characters>
+
+LLM_PRIMARY_BASE_URL=https://api.deepseek.com
+LLM_PRIMARY_MODEL=deepseek-v4.1-flash
+LLM_PRIMARY_API_KEY=
+# Optional second slot. No documented free GLM auth-list endpoint is assumed.
+LLM_FALLBACK_BASE_URL=https://api.z.ai/api/paas/v4
+LLM_FALLBACK_MODEL=glm-5.3-flash
+LLM_FALLBACK_API_KEY=
+# No Kalshi credential needed for informational public sports metadata/books.
+# Optional exact CURRENT sporting market: GAMBO_CANARY_KALSHI_TICKER=
+
+GAMBO_CANARY_DEBUG_READ_ENABLED=true
+GAMBO_CANARY_DEBUG_MONEY_ENABLED=false
+GAMBO_CANARY_METERED_PARSE_COST_OPT_IN=false
+
+# OPTIONAL METERED parse: genuine approvals, explicit bounded quota, one selected slot.
+# A completion MAY COST MONEY. These refs must represent actual accepted facts;
+# do not copy sample strings, seed fake approvals or treat configuration as truth.
+# AI_USE_CASE_APPROVAL_REF=
+# AI_ACCOUNT_APPROVAL_REF=
+# AI_SPEND_APPROVAL_REF=
+# AI_DAILY_REQUEST_LIMIT=2
+# AI_MINUTE_REQUEST_LIMIT=1
+# GAMBO_CANARY_METERED_PARSE_COST_OPT_IN=true
+# GAMBO_CANARY_PARSE_CONTEXT_REF=
+# GAMBO_CANARY_MODEL_SLOT=primary
+
+# Stage 2/3 ONLY after separate genuine acceptance and exact owner authorization.
+# Not required for Stage 1. No rollout, hosted SQL or transaction is enabled here.
+# GAMBO_CANARY_API_ORIGIN=https://<accepted-owned-live-node-api>
+# GAMBO_CANARY_MANIFEST_PATH=.pi/state/live-canary/manifest.json
+# GAMBO_CANARY_OWNER_ACCESS_TOKEN=<genuine original owner's current Privy JWT; CLI only>
+# GAMBO_CANARY_DEBUG_MONEY_ENABLED=true
+# The local server remains Sandbox. Remote accepted Node has its own server-only
+# policy/issuer/sponsorship/fees/money-out/kill-switch config (.env.production.example).
+# Native/web owner signing separately needs ONLY public Privy IDs in the client
+# configuration, see apps/client/.env.example. NEVER an EOA private key or secret.

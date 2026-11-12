@@ -1,6 +1,6 @@
 import 'server-only';
-import { OrderSide,OrderType,type ComboQuote,type SignedOrder } from '@polymarket/client';
-import { fetchOrderBook,prepareMarketOrder,postOrder } from '@polymarket/client/actions';
+import { AssetType,OrderSide,OrderType,type ComboQuote,type SignedOrder } from '@polymarket/client';
+import { fetchOrderBook,fetchTokenReferences,updateBalanceAllowance,prepareMarketOrder,postOrder } from '@polymarket/client/actions';
 import { concatHex,hashStruct,stringToHex,toHex,verifyTypedData,type TypedData } from 'viem';
 import { assertExitTerms,exitQuoteSchema,type ExitQuote } from '@gambo/core/exits';
 import type { OwnedPosition } from '@gambo/core/portfolio';
@@ -10,7 +10,8 @@ import { sellTypedDataSchema,type SellTypedData } from '@gambo/core/sell-signing
 import { ApiError } from '../api-v1';
 import type { FinancialAssessment } from '../security/financial-policy';
 import { readBuilderBps,readExplicitFees,attributedBuilderFee } from '../trading/node-quotes';
-import type { SDKSession } from '../trading/sdk-signing';
+import { assertOrderProtocol, type SDKSession } from '../trading/sdk-signing';
+import { protocolConditionMatches,protocolExchange,tradingIdMatchesProtocol } from '@gambo/core/markets';
 import { canonicalComboPositions } from '../trading/combos/positions';
 
 export type PreparedSell={typedData:SellTypedData;route:'clob'|'combo';orderType:'FOK'|'RFQ';builderBps:string;feePolicyRef:string;sponsorshipApprovalId:string;venueRate?:string;venueExponent?:number;rfqId?:string;rfqQuoteId?:string};
@@ -33,8 +34,16 @@ export async function createSDKSellQuote(input:{session:SDKSession;position:Owne
   const size=BigInt(positiveUnitsSchema.parse(input.sizeUnits));
   if(!assessment.feePolicy||!assessment.sponsorshipApprovalId||!assessment.purposes.includes('sell'))return invalid('A verified CLOSE fee/sponsorship policy is required.');
   if(position.availableUnits===null||size>BigInt(position.availableUnits)||position.resolution.state==='resolved')return invalid('Fresh unreserved owned units are required.');
+  const assetId=position.asset.kind==='combo'?position.asset.positionId:position.asset.tokenId;
+  const refs=await fetchTokenReferences(session.client,{assetIds:[assetId]},{retries:0,timeout:8000});
+  const ref=refs[0],version=ref?.module==='v1_ctf'?'v1':'v2';
+  if(refs.length!==1||!ref||ref.assetId!==assetId||(ref.module==='combo')!==(position.asset.kind==='combo')
+    ||(position.asset.kind==='clob'&&!protocolConditionMatches(ref.conditionId,position.asset.conditionId,version)
+      &&!(version==='v2'&&ref.structuralConditionId&&protocolConditionMatches(ref.structuralConditionId,position.asset.conditionId,version))))return invalid('Exact owned asset protocol metadata is unavailable.');
+  if(!tradingIdMatchesProtocol(assetId,version))return invalid('Owned asset namespace conflicts with provider protocol metadata.');
   const bps=await readBuilderBps(session.client,input.builderCode);
   let venueRate:string|undefined,venueExponent:number|undefined;
+  let negRisk=false;
   let typedData:SellTypedData,route:PreparedSell['route'],expiry:number,gross:bigint,platform:bigint,builder:bigint,rfq:ComboQuote|undefined;
   if(position.asset.kind==='combo'){
     const canonical=canonicalComboPositions(input.comboLegs??[]);
@@ -56,9 +65,11 @@ export async function createSDKSellQuote(input:{session:SDKSession;position:Owne
   }else{
     const book=await fetchOrderBook(session.client,{assetId:position.asset.tokenId},{retries:0,timeout:8000});
     const explicit=await readExplicitFees(session.client,book.conditionId,input.builderCode);
+    if(book.assetId!==assetId||book.negRisk!==explicit.market.nr)return invalid('SELL asset and risk metadata do not reconcile.');
+    negRisk=book.negRisk;
     venueRate=String(explicit.market.fd.r);venueExponent=explicit.market.fd.e;
     const tick=parseUnits(String(book.tickSize)),minimum=parseUnits(book.minOrderSize),timestamp=Number(book.timestamp);
-    if(book.conditionId.toLowerCase()!==position.asset.conditionId.toLowerCase()||!Number.isSafeInteger(timestamp)||timestamp>clock()||clock()-timestamp>15000
+    if(book.conditionId.toLowerCase()!==ref.conditionId.toLowerCase()||!Number.isSafeInteger(timestamp)||timestamp>clock()||clock()-timestamp>15000
       ||!['0.1','0.01','0.005','0.0025','0.001','0.0001'].includes(String(book.tickSize))||size<minimum||book.bids.length>20000)return invalid('Fresh exact full-size SELL depth is unavailable.');
     const levels=book.bids.map((row)=>({price:parseUnits(row.price),size:parseUnits(row.size)})).sort((a,b)=>a.price>b.price?-1:a.price<b.price?1:0);
     let remaining=size,limit=0n;
@@ -77,6 +88,12 @@ export async function createSDKSellQuote(input:{session:SDKSession;position:Owne
     const caps=sellFeeCaps(size,limit,tick,parseUnits(String(explicit.market.fd.r)),explicit.market.fd.e,bps);platform=caps.platform;builder=caps.builder;
     expiry=Math.min(timestamp+15000,assessment.expiresAt);route='clob';
   }
+  assertOrderProtocol(typedData!,assetId,{version,negRisk});
+  // Explicit ledger-specific L2 cache refresh/read; never use CTF cache for a V2 Single.
+  const allowance=await updateBalanceAllowance(session.client,{assetId,assetType:version==='v2'?AssetType.CONDITIONAL_V2:AssetType.CONDITIONAL});
+  const exchange=protocolExchange(version,negRisk).exchange;
+  const approved=Object.entries(allowance.allowances).find(([address])=>address.toLowerCase()===exchange)?.[1];
+  if(approved===undefined||BigInt(approved)<size||BigInt(allowance.balance)<size)return invalid('Fresh matching-ledger balance and exchange allowance are required.');
   const order=typedData!.message.contents;
   if(order.makerAmount!==size.toString()||order.takerAmount!==gross!.toString()||order.builder.toLowerCase()!==input.builderCode.toLowerCase()
     ||order.maker.toLowerCase()!==position.depositWallet.toLowerCase()||order.tokenId!==(position.asset.kind==='combo'?position.asset.positionId:position.asset.tokenId))return invalid('SDK SELL differs from the exact reviewed position, units or proceeds.');

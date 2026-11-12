@@ -5,6 +5,7 @@ import { production } from '@polymarket/client';
 import { createPublicClient, erc1155Abi, http } from 'viem';
 import { polygon } from 'viem/chains';
 import { z } from '@gambo/core/validation';
+import { tradingIdMatchesProtocol } from '@gambo/core/markets';
 import { portfolioSnapshotSchema, type OwnedPosition, type PortfolioSnapshot, type PortfolioView } from '@gambo/core/portfolio';
 import { ApiError } from '../api-v1';
 import { walletSetupRequirements } from '../accounts/wallet';
@@ -50,11 +51,15 @@ export async function refreshNodePortfolio(db: SupabaseClient, actor: Actor, sig
     const c=walletSetupRequirements().contracts,candidates=new Map<string,{contract:string;tokenId:string;kind:'clob'|'combo'}>();
     const add=(contract:string,id:string,kind:'clob'|'combo')=>candidates.set(`${contract.toLowerCase()}:${id}`,{contract:contract.toLowerCase(),tokenId:id,kind});
     const addKey=(asset:string)=>{const match=/^(?:polymarket:137:)?(clob|combo):([1-9][0-9]*)$/.exec(asset);if(!match)return;
-      const id=match[2]!,module=BigInt(id)>>248n;add(module>=1n&&module<=3n?c.positionManager:c.conditionalTokens,id,match[1] as 'clob'|'combo');};
+      const id=match[2]!;
+      if(tradingIdMatchesProtocol(id,'v2'))add(c.positionManager,id,BigInt(id)>>248n===3n?'combo':'clob');
+      else if(tradingIdMatchesProtocol(id,'v1'))add(c.conditionalTokens,id,'clob');};
     // Prioritize current original tracked exposure and cached included holdings.
     for(const l of lots.data??[])addKey(l.asset);
     for(const p of cached.snapshot?.positions??[])addKey(p.key);
-    for(const a of Object.values(inventory.assets))if(a.tokenId!==null)add(a.contract,a.tokenId,BigInt(a.tokenId)>>248n===3n?'combo':'clob');
+    // Canonical contract identity wins even when a legacy CTF ID has a V2-looking prefix.
+    for(const a of Object.values(inventory.assets))if(a.tokenId!==null)add(a.contract,a.tokenId,
+      a.contract.toLowerCase()===c.positionManager.toLowerCase()&&tradingIdMatchesProtocol(a.tokenId,'v2')&&BigInt(a.tokenId)>>248n===3n?'combo':'clob');
     for(const d of discoveries.data??[])if(d.asset)addKey(d.asset);
     const selected=[...candidates.values()].slice(0,500);
     const truncated=candidates.size>selected.length||(lots.count??Infinity)>(lots.data?.length??0)||(discoveries.count??Infinity)>(discoveries.data?.length??0);
@@ -84,7 +89,8 @@ export async function refreshNodePortfolio(db: SupabaseClient, actor: Actor, sig
       inventoryPositions.push({key:inventoryKey,contract:a.contract,tokenId:a.tokenId,ownedUnits:units.toString(),costBasisUnits:basis??null});
       if(units===0n)continue;
       const ref=references.find(r=>r.assetId===a.tokenId&&(r.module==='v1_ctf')===(a.contract===c.conditionalTokens.toLowerCase())&&(r.module==='combo')===(a.kind==='combo'));
-      const old=cached.snapshot?.positions.find(p=>p.key===`${a.kind}:${a.tokenId}`);
+      const inferredContract=tradingIdMatchesProtocol(a.tokenId,'v2')?c.positionManager:tradingIdMatchesProtocol(a.tokenId,'v1')?c.conditionalTokens:null;
+      const old=inferredContract?.toLowerCase()===a.contract?cached.snapshot?.positions.find(p=>p.key===`${a.kind}:${a.tokenId}`):undefined;
       const condition=ref?.conditionId??(old?.asset.kind==='clob'?old.asset.conditionId:null);
       if((a.kind==='clob'&&!condition)||used.has(`${a.kind}:${a.tokenId}`)){metadataMissing++;continue;}
       used.add(`${a.kind}:${a.tokenId}`);
